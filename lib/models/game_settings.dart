@@ -1,7 +1,11 @@
 enum GameMode { audio, display, both }
+
 enum GameSpeed { ultraFast, fast, normal, slow, ultraSlow }
+
 enum TtsVoiceGender { female, male }
+
 enum CharacterGender { boy, girl }
+
 enum DisplayFontSize { extraSmall, small, normal, large, extraLarge }
 
 class GameSettings {

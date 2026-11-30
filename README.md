@@ -1,33 +1,43 @@
-# flutter-ui-design
+# MGA — Maths Genius Academy (Landscape)
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [v0](https://v0.app).
+MGA is a landscape-first maths practice app built with Flutter for children.
 
-## Built with v0
+## Features
 
-This repository is linked to a [v0](https://v0.app) project. You can continue developing by visiting the link below -- start new chats to make changes, and v0 will push commits directly to this repo. Every merge to `main` will automatically deploy.
+- Number calculation practice with audio and display modes
+- Beads flash practice
+- Practice history, date filtering, detailed replay, and exports
+- Responsive landscape layouts for phones, tablets, and Windows
+- Android, iOS, and Windows platform support
 
-[Continue working on v0 →](https://v0.app/chat/projects/prj_XM1D1MJGj1xIaJ336Y9J9nCeFCDR)
+## Supported platforms
 
-## Getting Started
+- Android
+- iOS / iPadOS
+- Windows
 
-First, run the development server:
+## Requirements
+
+- Flutter stable
+- Android Studio / Android SDK for Android builds
+- macOS and Xcode for iOS builds
+- Visual Studio with Desktop development with C++ for Windows builds
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
+flutter pub get
+flutter run
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The app is designed to run in landscape orientation.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Release notes
 
-## Learn More
+- Android application ID: `com.mathsgeniusacademy.mga`
+- Android signing files are intentionally excluded from this repository.
+- Windows installer build output is intentionally excluded from source control.
 
-To learn more, take a look at the following resources:
+## Privacy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-- [v0 Documentation](https://v0.app/docs) - learn about v0 and how to use it.
+See [`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md).

@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'screens/splash_screen.dart';
 import 'services/storage_service.dart';
 import 'services/database_service.dart';
+import 'widgets/windows_startup.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,11 +18,19 @@ void main() async {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 48),
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.amber,
+                size: 48,
+              ),
               const SizedBox(height: 16),
               const Text(
                 'Oops, something went wrong!',
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -34,6 +44,18 @@ void main() async {
       ),
     );
   };
+  if (Platform.isWindows) {
+    runApp(
+      WindowsStartup(
+        initialize: () async {
+          await StorageService.init();
+          await DatabaseService.init();
+        },
+        child: const FlashAnzanApp(),
+      ),
+    );
+    return;
+  }
   await StorageService.init();
   await DatabaseService.init();
 
@@ -42,7 +64,7 @@ void main() async {
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
-  
+
   // Hide status bar and navigation bar (Full Screen)
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
@@ -57,9 +79,6 @@ class FlashAnzanApp extends StatelessWidget {
     return MaterialApp(
       title: 'MGA',
       debugShowCheckedModeBanner: false,
-      builder: (context, child) {
-        return ExcludeSemantics(child: child!);
-      },
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF0F1117),

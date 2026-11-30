@@ -30,50 +30,65 @@ class TtsService {
   /// Set voice based on gender setting. Fire-and-forget, never throws.
   Future<void> setupVoice(TtsVoiceGender gender) async {
     try {
-      final voices = await _tts.getVoices;
-      if (voices != null && voices is List) {
-        String targetGender = gender == TtsVoiceGender.female ? "female" : "male";
-        Map<dynamic, dynamic>? bestVoice;
-        
-        // First try to match by explicit gender attribute
-        for (var v in voices) {
-          if (v is Map) {
-            final loc = v["locale"]?.toString() ?? "";
-            final g = v["gender"]?.toString() ?? "";
-            if (loc.startsWith("en") && g == targetGender) {
-              bestVoice = v;
-              break;
-            }
-          }
-        }
-        
-        // Fallback: match by known voice names
-        if (bestVoice == null) {
+      // The bundled Windows plugin enumerates SAPI voices synchronously on the
+      // platform UI thread. Some Windows voice installations can make that
+      // call stop pumping window messages, which leaves the app "Not
+      // responding". Use the non-blocking pitch fallback on Windows instead.
+      if (defaultTargetPlatform != TargetPlatform.windows) {
+        final voices = await _tts.getVoices;
+        if (voices != null && voices is List) {
+          String targetGender = gender == TtsVoiceGender.female
+              ? "female"
+              : "male";
+          Map<dynamic, dynamic>? bestVoice;
+
+          // First try to match by explicit gender attribute
           for (var v in voices) {
             if (v is Map) {
               final loc = v["locale"]?.toString() ?? "";
-              final name = v["name"]?.toString().toLowerCase() ?? "";
-              if (loc.startsWith("en")) {
-                if (gender == TtsVoiceGender.female && (name.contains("zira") || name.contains("samantha") || name.contains("female"))) {
-                  bestVoice = v;
-                  break;
-                }
-                if (gender == TtsVoiceGender.male && (name.contains("david") || name.contains("mark") || name.contains("alex") || name.contains("male"))) {
-                  bestVoice = v;
-                  break;
+              final g = v["gender"]?.toString() ?? "";
+              if (loc.startsWith("en") && g == targetGender) {
+                bestVoice = v;
+                break;
+              }
+            }
+          }
+
+          // Fallback: match by known voice names
+          if (bestVoice == null) {
+            for (var v in voices) {
+              if (v is Map) {
+                final loc = v["locale"]?.toString() ?? "";
+                final name = v["name"]?.toString().toLowerCase() ?? "";
+                if (loc.startsWith("en")) {
+                  if (gender == TtsVoiceGender.female &&
+                      (name.contains("zira") ||
+                          name.contains("samantha") ||
+                          name.contains("female"))) {
+                    bestVoice = v;
+                    break;
+                  }
+                  if (gender == TtsVoiceGender.male &&
+                      (name.contains("david") ||
+                          name.contains("mark") ||
+                          name.contains("alex") ||
+                          name.contains("male"))) {
+                    bestVoice = v;
+                    break;
+                  }
                 }
               }
             }
           }
-        }
 
-        if (bestVoice != null) {
-          await _tts.setVoice({
-            "name": bestVoice["name"],
-            "locale": bestVoice["locale"]
-          });
-          await _tts.setPitch(1.0); // Reset pitch for native voice
-          return;
+          if (bestVoice != null) {
+            await _tts.setVoice({
+              "name": bestVoice["name"],
+              "locale": bestVoice["locale"],
+            });
+            await _tts.setPitch(1.0); // Reset pitch for native voice
+            return;
+          }
         }
       }
 
@@ -135,24 +150,27 @@ class TtsService {
   void speakNumber(String text, GameSpeed speed) {
     final generation = _speechGeneration;
 
-    _speechQueue = _speechQueue.then<void>((_) async {
-      if (generation != _speechGeneration) return;
+    _speechQueue = _speechQueue
+        .then<void>((_) async {
+          if (generation != _speechGeneration) return;
 
-      await init();
+          await init();
 
-      if (generation != _speechGeneration) return;
+          if (generation != _speechGeneration) return;
 
-      await setSpeechRate(speed);
+          await setSpeechRate(speed);
 
-      if (generation != _speechGeneration) return;
+          if (generation != _speechGeneration) return;
 
-      final result = await _tts.speak(text);
+          final result = await _tts.speak(text);
 
-      debugPrint('[TtsService] speakNumber "$text" result=$result');
-    }).catchError((Object error, StackTrace stackTrace) {
-      debugPrint('[TtsService] speakNumber error: $error');
-    });
+          debugPrint('[TtsService] speakNumber "$text" result=$result');
+        })
+        .catchError((Object error, StackTrace stackTrace) {
+          debugPrint('[TtsService] speakNumber error: $error');
+        });
   }
+
   /// Stop any ongoing speech. Fire-and-forget.
   void stop() {
     _speechGeneration++;

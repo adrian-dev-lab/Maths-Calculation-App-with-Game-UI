@@ -21,7 +21,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   late AnimationController _floatController;
 
   @override
@@ -48,17 +49,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           gradient: RadialGradient(
             center: Alignment.topLeft,
             radius: 1.5,
-            colors: [
-              Color(0xFF381460),
-              Color(0xFF150A21),
-              Color(0xFF0A0214),
-            ],
+            colors: [Color(0xFF381460), Color(0xFF150A21), Color(0xFF0A0214)],
             stops: [0.0, 0.5, 1.0],
           ),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final bool isPortrait = constraints.maxHeight > constraints.maxWidth;
+            final bool isPortrait =
+                constraints.maxHeight > constraints.maxWidth;
             final bool isMobile = constraints.maxWidth < 850 || isPortrait;
 
             // -----------------------------------------------------------------
@@ -71,7 +69,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 return Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.image_not_supported, color: Colors.grey, size: 64),
+                    const Icon(
+                      Icons.image_not_supported,
+                      color: Colors.grey,
+                      size: 64,
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       'Image not found:\nassets/images/mascot_home.png',
@@ -121,42 +123,30 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             );
 
             // -----------------------------------------------------------------
-            // Glowing Title
+            // Academy brand lockup
             // -----------------------------------------------------------------
-            final titleWidget = Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'MATHS GENIUS ACADEMY',
-                  style: TextStyle(
-                    fontSize: isMobile ? 28 : 48,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: 2,
-                    shadows: [
-                      Shadow(
-                        color: Colors.cyanAccent.withValues(alpha: 0.6),
-                        blurRadius: 20,
-                      ),
-                      Shadow(
-                        color: Colors.purpleAccent.withValues(alpha: 0.6),
-                        blurRadius: 40,
-                      ),
-                    ],
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'MASTER YOUR MIND',
-                  style: TextStyle(
-                    fontSize: isMobile ? 12 : 16,
-                    color: Colors.cyanAccent.withValues(alpha: 0.8),
-                    letterSpacing: 6,
-                    fontWeight: FontWeight.bold,
+            final double logoWidth =
+                (constraints.maxWidth * (isMobile ? 0.76 : 0.48))
+                    .clamp(280.0, 620.0)
+                    .toDouble();
+            final titleWidget = SizedBox(
+              width: logoWidth,
+              height: logoWidth * 0.38,
+              child: Image.asset(
+                'assets/images/mga_academy_logo.png',
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+                errorBuilder: (context, error, stackTrace) => const Center(
+                  child: Text(
+                    'MATHS GENIUS ACADEMY',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 32,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
-              ],
+              ),
             );
 
             // -----------------------------------------------------------------
@@ -216,10 +206,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                   child: Column(
                     children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: titleWidget,
-                      ),
+                      FittedBox(fit: BoxFit.scaleDown, child: titleWidget),
                       const SizedBox(height: 8),
                       Expanded(
                         child: Row(
@@ -259,7 +246,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               return SafeArea(
                 child: Center(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 24,
+                      horizontal: 20,
+                    ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -294,10 +284,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               child: mascotWidget,
                             ),
                             const SizedBox(width: 80),
-                            SizedBox(
-                              width: 400,
-                              child: buttonsWidget,
-                            ),
+                            SizedBox(width: 400, child: buttonsWidget),
                           ],
                         ),
                       ],
@@ -306,7 +293,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
               );
             }
-          }
+          },
         ),
       ),
     );
@@ -338,61 +325,67 @@ class _GlassMenuButtonState extends State<_GlassMenuButton> {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          height: 72,
-          decoration: BoxDecoration(
-            color: _isHovered 
-                ? widget.accentColor.withValues(alpha: 0.15) 
-                : Colors.white.withValues(alpha: 0.03),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: _isHovered ? widget.accentColor : Colors.white.withValues(alpha: 0.1),
-              width: _isHovered ? 2 : 1,
+    return Semantics(
+      button: true,
+      label: widget.title,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovered = true),
+        onExit: (_) => setState(() => _isHovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            height: 72,
+            decoration: BoxDecoration(
+              color: _isHovered
+                  ? widget.accentColor.withValues(alpha: 0.15)
+                  : Colors.white.withValues(alpha: 0.03),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: _isHovered
+                    ? widget.accentColor
+                    : Colors.white.withValues(alpha: 0.1),
+                width: _isHovered ? 2 : 1,
+              ),
+              boxShadow: _isHovered
+                  ? [
+                      BoxShadow(
+                        color: widget.accentColor.withValues(alpha: 0.3),
+                        blurRadius: 16,
+                        spreadRadius: 2,
+                      ),
+                    ]
+                  : [],
             ),
-            boxShadow: _isHovered
-                ? [
-                    BoxShadow(
-                      color: widget.accentColor.withValues(alpha: 0.3),
-                      blurRadius: 16,
-                      spreadRadius: 2,
-                    ),
-                  ]
-                : [],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Row(
-              children: [
-                Icon(
-                  widget.icon, 
-                  size: 32, 
-                  color: _isHovered ? Colors.white : widget.accentColor
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: TextStyle(
-                      color: _isHovered ? Colors.white : Colors.white70,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 20,
-                      letterSpacing: 2.0,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Row(
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: 32,
+                    color: _isHovered ? Colors.white : widget.accentColor,
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: TextStyle(
+                        color: _isHovered ? Colors.white : Colors.white70,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 20,
+                        letterSpacing: 2.0,
+                      ),
                     ),
                   ),
-                ),
-                Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 24,
-                  color: _isHovered ? widget.accentColor : Colors.white30,
-                ),
-              ],
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 24,
+                    color: _isHovered ? widget.accentColor : Colors.white30,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -28,11 +28,14 @@ class StorageService {
 
   static Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
-    
+
     // Set installed date if it's the first time
     if (!_prefs.containsKey(_keyInstalledDate)) {
       final now = DateTime.now();
-      await _prefs.setString(_keyInstalledDate, "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}");
+      await _prefs.setString(
+        _keyInstalledDate,
+        "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}",
+      );
     }
 
     _startSessionTimer();
@@ -42,7 +45,8 @@ class StorageService {
     _sessionTimer?.cancel();
     _sessionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       currentSessionSeconds++;
-      if (currentSessionSeconds % 10 == 0) { // Save total time every 10 seconds
+      if (currentSessionSeconds % 10 == 0) {
+        // Save total time every 10 seconds
         final total = loadTotalPlayTime();
         saveTotalPlayTime(total + 10);
       }
@@ -50,13 +54,23 @@ class StorageService {
   }
 
   static GameSettings loadSettings() {
-    final digits = _prefs.getInt(_keyDigits) ?? GameSettings.defaultSettings.digits;
-    final count = _prefs.getInt(_keyCount) ?? GameSettings.defaultSettings.count;
-    final speedIndex = _prefs.getInt(_keySpeed) ?? GameSettings.defaultSettings.speed.index;
-    final modeIndex = _prefs.getInt(_keyMode) ?? GameSettings.defaultSettings.mode.index;
-    final voiceIndex = _prefs.getInt(_keyVoiceGender) ?? GameSettings.defaultSettings.voiceGender.index;
-    final characterIndex = _prefs.getInt(_keyCharacter) ?? GameSettings.defaultSettings.character.index;
-    final fontSizeIndex = _prefs.getInt(_keyFontSize) ?? GameSettings.defaultSettings.fontSize.index;
+    final digits =
+        _prefs.getInt(_keyDigits) ?? GameSettings.defaultSettings.digits;
+    final count =
+        _prefs.getInt(_keyCount) ?? GameSettings.defaultSettings.count;
+    final speedIndex =
+        _prefs.getInt(_keySpeed) ?? GameSettings.defaultSettings.speed.index;
+    final modeIndex =
+        _prefs.getInt(_keyMode) ?? GameSettings.defaultSettings.mode.index;
+    final voiceIndex =
+        _prefs.getInt(_keyVoiceGender) ??
+        GameSettings.defaultSettings.voiceGender.index;
+    final characterIndex =
+        _prefs.getInt(_keyCharacter) ??
+        GameSettings.defaultSettings.character.index;
+    final fontSizeIndex =
+        _prefs.getInt(_keyFontSize) ??
+        GameSettings.defaultSettings.fontSize.index;
 
     return GameSettings(
       digits: digits,
@@ -80,7 +94,8 @@ class StorageService {
   }
 
   static String loadUsername() => _prefs.getString(_keyUsername) ?? "Alex";
-  static Future<void> saveUsername(String name) => _prefs.setString(_keyUsername, name);
+  static Future<void> saveUsername(String name) =>
+      _prefs.setString(_keyUsername, name);
 
   static String loadAge() => _prefs.getString(_keyAge) ?? "25";
   static Future<void> saveAge(String age) => _prefs.setString(_keyAge, age);
@@ -89,23 +104,33 @@ class StorageService {
     final defaultDate = DateTime.now().toString().split(' ')[0];
     return _prefs.getString(_keyEnrolledDate) ?? defaultDate;
   }
-  static Future<void> saveEnrolledDate(String date) => _prefs.setString(_keyEnrolledDate, date);
 
-  static String loadInstalledDate() => _prefs.getString(_keyInstalledDate) ?? "";
+  static Future<void> saveEnrolledDate(String date) =>
+      _prefs.setString(_keyEnrolledDate, date);
+
+  static String loadInstalledDate() =>
+      _prefs.getString(_keyInstalledDate) ?? "";
 
   static int loadTotalPlayTime() => _prefs.getInt(_keyTotalPlayTime) ?? 0;
-  static Future<void> saveTotalPlayTime(int seconds) => _prefs.setInt(_keyTotalPlayTime, seconds);
+  static Future<void> saveTotalPlayTime(int seconds) =>
+      _prefs.setInt(_keyTotalPlayTime, seconds);
 
   // Beads Settings
   static int loadBeadsSequence() => _prefs.getInt(_keyBeadsSequence) ?? 5;
-  static Future<void> saveBeadsSequence(int val) => _prefs.setInt(_keyBeadsSequence, val);
+  static Future<void> saveBeadsSequence(int val) =>
+      _prefs.setInt(_keyBeadsSequence, val);
 
-  static String loadBeadsSpeed() => _prefs.getString(_keyBeadsSpeed) ?? 'Normal';
-  static Future<void> saveBeadsSpeed(String val) => _prefs.setString(_keyBeadsSpeed, val);
+  static String loadBeadsSpeed() =>
+      _prefs.getString(_keyBeadsSpeed) ?? 'Normal';
+  static Future<void> saveBeadsSpeed(String val) =>
+      _prefs.setString(_keyBeadsSpeed, val);
 
   static int loadBeadsGroup() => _prefs.getInt(_keyBeadsGroup) ?? 5;
-  static Future<void> saveBeadsGroup(int val) => _prefs.setInt(_keyBeadsGroup, val);
+  static Future<void> saveBeadsGroup(int val) =>
+      _prefs.setInt(_keyBeadsGroup, val);
 
-  static String loadBeadsOperation() => _prefs.getString(_keyBeadsOperation) ?? 'Addition';
-  static Future<void> saveBeadsOperation(String val) => _prefs.setString(_keyBeadsOperation, val);
+  static String loadBeadsOperation() =>
+      _prefs.getString(_keyBeadsOperation) ?? 'Addition';
+  static Future<void> saveBeadsOperation(String val) =>
+      _prefs.setString(_keyBeadsOperation, val);
 }

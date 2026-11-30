@@ -8,6 +8,7 @@ import '../services/storage_service.dart';
 import '../models/game_settings.dart';
 import '../services/database_service.dart';
 import '../models/history_record.dart';
+import '../utils/practice_sequence_generator.dart';
 
 enum FlashState { idle, flashing, question, answer }
 
@@ -30,6 +31,7 @@ class _BeadsScreenState extends State<BeadsScreen> {
   List<int> numbers = [];
   int currentFlashIndex = 0;
   bool isFlashingVisible = false;
+  bool isShowingOperationSign = false;
   int totalSum = 0;
   Timer? flashTimer;
   double baseFontSize = 24.0;
@@ -42,10 +44,18 @@ class _BeadsScreenState extends State<BeadsScreen> {
   @override
   void initState() {
     super.initState();
-    sequenceLength = StorageService.loadBeadsSequence();
+    final savedSequenceLength = StorageService.loadBeadsSequence();
+    sequenceLength = savedSequenceLength < 2 ? 2 : savedSequenceLength;
+    if (savedSequenceLength < 2) {
+      StorageService.saveBeadsSequence(2);
+    }
     speed = StorageService.loadBeadsSpeed();
     digitsCount = StorageService.loadBeadsGroup();
-    operation = StorageService.loadBeadsOperation();
+    final savedOperation = StorageService.loadBeadsOperation();
+    operation = savedOperation == 'Subtraction' ? 'Mixed' : savedOperation;
+    if (savedOperation == 'Subtraction') {
+      StorageService.saveBeadsOperation('Mixed');
+    }
     _loadFontSize();
   }
 
@@ -100,45 +110,18 @@ class _BeadsScreenState extends State<BeadsScreen> {
   }
 
   void _startFlash() {
-    // Generate random numbers
-    final rand = math.Random();
-    int minVal = digitsCount == 1 ? 1 : math.pow(10, digitsCount - 1).toInt();
-    int maxVal = math.pow(10, digitsCount).toInt() - 1;
-
-    numbers = [];
-    int currentSum = 0;
-
-    for (int i = 0; i < sequenceLength; i++) {
-      int val = minVal + rand.nextInt(maxVal - minVal + 1);
-
-      bool makeNegative = false;
-      if (i > 0) {
-        if (operation == 'Subtraction') {
-          makeNegative = true;
-        } else if (operation == 'Mixed') {
-          makeNegative = rand.nextBool();
-        }
-      }
-
-      if (makeNegative) {
-        if (currentSum >= minVal) {
-          int maxSub = math.min(currentSum, maxVal);
-          val = -(minVal + rand.nextInt(maxSub - minVal + 1));
-        } else {
-          // If we can't subtract without going below 0 (and below minVal digits), just add
-          val = val;
-        }
-      }
-
-      numbers.add(val);
-      currentSum += val;
-    }
-    totalSum = currentSum;
+    numbers = generateBeadsSequence(
+      digits: digitsCount,
+      displayCount: sequenceLength,
+      mixed: operation == 'Mixed',
+    );
+    totalSum = numbers.fold(0, (sum, value) => sum + value);
 
     setState(() {
       currentState = FlashState.flashing;
       currentFlashIndex = 0;
       isFlashingVisible = true;
+      isShowingOperationSign = false;
     });
 
     int delayMs = speed == 'Fast' ? 600 : (speed == 'Slow' ? 1800 : 1200);
@@ -159,12 +142,15 @@ class _BeadsScreenState extends State<BeadsScreen> {
 
     _questionsPlayed++;
     int delayMs = speed == 'Fast' ? 600 : (speed == 'Slow' ? 1800 : 1200);
-    int currentDuration = ((sequenceLength * delayMs) + 300) ~/ 1000;
+    final negativeSigns = numbers.skip(1).where((value) => value < 0).length;
+    final flashFrameCount = sequenceLength + negativeSigns;
+    int currentDuration = ((flashFrameCount * delayMs) + 300) ~/ 1000;
     if (currentDuration < 1) currentDuration = 1;
     _totalDurationSeconds += currentDuration;
 
     final now = DateTime.now();
-    final dt = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}";
+    final dt =
+        "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}";
     final record = HistoryRecord(
       id: _sessionId!,
       datetime: dt,
@@ -199,6 +185,7 @@ class _BeadsScreenState extends State<BeadsScreen> {
     if (mounted) {
       setState(() {
         isFlashingVisible = true;
+        isShowingOperationSign = false;
       });
     }
 
@@ -209,10 +196,36 @@ class _BeadsScreenState extends State<BeadsScreen> {
         });
 
         flashTimer = Timer(Duration(milliseconds: hideMs), () {
-          currentFlashIndex++;
-          _runFlashLoop(showMs, hideMs);
+          final nextIndex = currentFlashIndex + 1;
+          if (nextIndex < numbers.length && numbers[nextIndex] < 0) {
+            _runOperationSignFlash(nextIndex, showMs, hideMs);
+          } else {
+            currentFlashIndex = nextIndex;
+            _runFlashLoop(showMs, hideMs);
+          }
         });
       }
+    });
+  }
+
+  void _runOperationSignFlash(int nextIndex, int showMs, int hideMs) {
+    if (!mounted) return;
+
+    setState(() {
+      isShowingOperationSign = true;
+      isFlashingVisible = true;
+    });
+
+    flashTimer = Timer(Duration(milliseconds: showMs), () {
+      if (!mounted) return;
+      setState(() {
+        isFlashingVisible = false;
+      });
+
+      flashTimer = Timer(Duration(milliseconds: hideMs), () {
+        currentFlashIndex = nextIndex;
+        _runFlashLoop(showMs, hideMs);
+      });
     });
   }
 
@@ -221,8 +234,6 @@ class _BeadsScreenState extends State<BeadsScreen> {
     flashTimer?.cancel();
     super.dispose();
   }
-
-
 
   Widget _buildSettingItem(
     IconData icon,
@@ -244,7 +255,9 @@ class _BeadsScreenState extends State<BeadsScreen> {
           ),
           decoration: BoxDecoration(
             color: const Color(0xFF1E143B), // Dark card background
-            borderRadius: BorderRadius.circular(extraCompact ? 10 : (compact ? 12 : 16)),
+            borderRadius: BorderRadius.circular(
+              extraCompact ? 10 : (compact ? 12 : 16),
+            ),
             border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
           ),
           child: Row(
@@ -254,7 +267,9 @@ class _BeadsScreenState extends State<BeadsScreen> {
                 height: extraCompact ? 26 : (compact ? 30 : 44),
                 decoration: BoxDecoration(
                   color: iconBgColor,
-                  borderRadius: BorderRadius.circular(extraCompact ? 8 : (compact ? 9 : 14)),
+                  borderRadius: BorderRadius.circular(
+                    extraCompact ? 8 : (compact ? 9 : 14),
+                  ),
                 ),
                 child: Icon(
                   icon,
@@ -290,7 +305,9 @@ class _BeadsScreenState extends State<BeadsScreen> {
                         maxLines: 1,
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: extraCompact ? 11.25 : (compact ? 12.5 : 16),
+                          fontSize: extraCompact
+                              ? 11.25
+                              : (compact ? 12.5 : 16),
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -321,9 +338,7 @@ class _BeadsScreenState extends State<BeadsScreen> {
 
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: smallLandscapePhone ? 720 : 840,
-        ),
+        constraints: BoxConstraints(maxWidth: smallLandscapePhone ? 720 : 840),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: smallLandscapePhone ? 10 : 16,
@@ -346,7 +361,8 @@ class _BeadsScreenState extends State<BeadsScreen> {
                       child: RichText(
                         text: TextSpan(
                           style: TextStyle(
-                            fontSize: baseFontSize *
+                            fontSize:
+                                baseFontSize *
                                 (smallLandscapePhone ? 0.86 : 0.94),
                             fontWeight: FontWeight.w600,
                             color: Colors.white70,
@@ -431,15 +447,13 @@ class _BeadsScreenState extends State<BeadsScreen> {
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(24),
                               gradient: const LinearGradient(
-                                colors: [
-                                  Color(0xFFFF5A6E),
-                                  Color(0xFFFF335C),
-                                ],
+                                colors: [Color(0xFFFF5A6E), Color(0xFFFF335C)],
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFFFF3B66)
-                                      .withValues(alpha: 0.22),
+                                  color: const Color(
+                                    0xFFFF3B66,
+                                  ).withValues(alpha: 0.22),
                                   blurRadius: 10,
                                   offset: const Offset(0, 5),
                                 ),
@@ -486,13 +500,10 @@ class _BeadsScreenState extends State<BeadsScreen> {
     );
   }
 
-
   Widget _buildContent({double? availableHeight}) {
     if (currentState == FlashState.idle) {
-      final bool compact =
-          availableHeight != null && availableHeight < 850;
-      final bool veryCompact =
-          availableHeight != null && availableHeight < 540;
+      final bool compact = availableHeight != null && availableHeight < 850;
+      final bool veryCompact = availableHeight != null && availableHeight < 540;
       // Use the device short side instead of a raw height threshold so both
       // normal and small landscape phones get the compact layout. Tablets keep
       // the previously verified large-screen composition.
@@ -504,8 +515,8 @@ class _BeadsScreenState extends State<BeadsScreen> {
       }
       final double? heroMaxHeight = compact
           ? (veryCompact
-              ? 105.0
-              : (availableHeight * 0.28).clamp(160.0, 220.0).toDouble())
+                ? 105.0
+                : (availableHeight * 0.28).clamp(160.0, 220.0).toDouble())
           : null;
       return Center(
         child: ConstrainedBox(
@@ -517,10 +528,7 @@ class _BeadsScreenState extends State<BeadsScreen> {
               children: [
                 SizedBox(height: compact ? 8 : 20),
                 // Decorative Abacus Icon Area
-                _ReadyFinalHero(
-                  maxHeight: heroMaxHeight,
-                  mobileRedWood: true,
-                ),
+                _ReadyFinalHero(maxHeight: heroMaxHeight, mobileRedWood: true),
                 SizedBox(height: compact ? 12 : 22),
                 FittedBox(
                   fit: BoxFit.scaleDown,
@@ -535,24 +543,27 @@ class _BeadsScreenState extends State<BeadsScreen> {
                         TextSpan(text: 'Ready to '),
                         TextSpan(
                           text: 'start?',
-                          style: TextStyle(color: Color(0xFFB67BFF)), // Bright purple
+                          style: TextStyle(
+                            color: Color(0xFFB67BFF),
+                          ), // Bright purple
                         ),
                       ],
                     ),
                   ),
                 ),
                 SizedBox(height: compact ? 10 : 16),
-                if (!veryCompact) const Text(
-                  'Watch the bead patterns and\ncalculate mentally.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: Colors.white60,
-                    height: 1.4,
+                if (!veryCompact)
+                  const Text(
+                    'Watch the bead patterns and\ncalculate mentally.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: Colors.white60,
+                      height: 1.4,
+                    ),
                   ),
-                ),
                 SizedBox(height: compact ? 14 : 40),
-                
+
                 // Settings Grid
                 // Settings Grid
                 Column(
@@ -560,19 +571,19 @@ class _BeadsScreenState extends State<BeadsScreen> {
                     Row(
                       children: [
                         _buildSettingItem(
-                          Icons.desktop_windows_rounded, 
-                          'Display', 
-                          '$sequenceLength', 
-                          const Color(0xFF332066), 
-                          const Color(0xFF8660EB)
+                          Icons.desktop_windows_rounded,
+                          'Display',
+                          '$sequenceLength',
+                          const Color(0xFF332066),
+                          const Color(0xFF8660EB),
                         ),
                         const SizedBox(width: 16),
                         _buildSettingItem(
-                          Icons.speed_rounded, 
-                          'Speed', 
-                          speed, 
-                          const Color(0xFF1C423E), 
-                          const Color(0xFF49DCA4)
+                          Icons.speed_rounded,
+                          'Speed',
+                          speed,
+                          const Color(0xFF1C423E),
+                          const Color(0xFF49DCA4),
                         ),
                       ],
                     ),
@@ -580,27 +591,27 @@ class _BeadsScreenState extends State<BeadsScreen> {
                     Row(
                       children: [
                         _buildSettingItem(
-                          Icons.calculate_rounded, 
-                          'Operation', 
-                          operation, 
-                          const Color(0xFF4C2A24), 
-                          const Color(0xFFE28B36)
+                          Icons.calculate_rounded,
+                          'Operation',
+                          operation,
+                          const Color(0xFF4C2A24),
+                          const Color(0xFFE28B36),
                         ),
                         const SizedBox(width: 16),
                         _buildSettingItem(
-                          Icons.view_stream_rounded, 
-                          'Group', 
-                          '$digitsCount Beads', 
-                          const Color(0xFF45193B), 
-                          const Color(0xFFE954B5)
+                          Icons.view_stream_rounded,
+                          'Group',
+                          '$digitsCount Beads',
+                          const Color(0xFF45193B),
+                          const Color(0xFFE954B5),
                         ),
                       ],
                     ),
                   ],
                 ),
-                
+
                 SizedBox(height: compact ? 14 : 40),
-                
+
                 // Start Button — large screens keep the same visual language,
                 // but use a shorter, slightly taller CTA for better proportion.
                 Align(
@@ -611,47 +622,50 @@ class _BeadsScreenState extends State<BeadsScreen> {
                       width: double.infinity,
                       height: 64,
                       child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(28),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFF5A6E), Color(0xFFFF335C)],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF3B66).withValues(alpha: 0.22),
-                          blurRadius: 16,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: ElevatedButton(
-                      onPressed: _startFlash,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent, // Transparent to show gradient
-                        shadowColor: Colors.transparent,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
+                        decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(28),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(Icons.play_arrow_rounded, size: 28),
-                          SizedBox(width: 8),
-                          Text(
-                            'Start',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.0,
-                            ),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFF5A6E), Color(0xFFFF335C)],
                           ),
-                        ],
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(
+                                0xFFFF3B66,
+                              ).withValues(alpha: 0.22),
+                              blurRadius: 16,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: ElevatedButton(
+                          onPressed: _startFlash,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors
+                                .transparent, // Transparent to show gradient
+                            shadowColor: Colors.transparent,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                            elevation: 0,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: const [
+                              Icon(Icons.play_arrow_rounded, size: 28),
+                              SizedBox(width: 8),
+                              Text(
+                                'Start',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.0,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
                     ),
                   ),
                 ),
@@ -665,11 +679,15 @@ class _BeadsScreenState extends State<BeadsScreen> {
       if (!isFlashingVisible) {
         return const Center(child: SizedBox()); // Empty screen when hidden
       }
+      if (isShowingOperationSign) {
+        return const ExcludeSemantics(child: _StandaloneOperationSign());
+      }
       int currentNum = numbers[currentFlashIndex];
-      return _BeadsFlashVisual(
-        value: currentNum.abs(),
-        columnCount: digitsCount,
-        isNegative: currentNum < 0,
+      return ExcludeSemantics(
+        child: _BeadsFlashVisual(
+          value: currentNum.abs(),
+          columnCount: digitsCount,
+        ),
       );
     } else if (currentState == FlashState.question) {
       return _BeadsQuestionView(
@@ -692,11 +710,12 @@ class _BeadsScreenState extends State<BeadsScreen> {
     return const SizedBox();
   }
 
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF100520), // Darker purple reference palette
+      backgroundColor: const Color(
+        0xFF100520,
+      ), // Darker purple reference palette
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         leading: Padding(
@@ -707,7 +726,11 @@ class _BeadsScreenState extends State<BeadsScreen> {
               shape: BoxShape.circle,
             ),
             child: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 18),
+              icon: const Icon(
+                Icons.arrow_back_ios_new,
+                color: Colors.white,
+                size: 18,
+              ),
               onPressed: widget.onBack,
               padding: EdgeInsets.zero,
             ),
@@ -715,7 +738,11 @@ class _BeadsScreenState extends State<BeadsScreen> {
         ),
         title: const Text(
           'Beads Flash',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 18),
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: 18,
+          ),
         ),
         centerTitle: false,
         backgroundColor: Colors.transparent,
@@ -723,7 +750,11 @@ class _BeadsScreenState extends State<BeadsScreen> {
         actions: [
           if (currentState == FlashState.idle)
             Padding(
-              padding: const EdgeInsets.only(right: 16.0, top: 8.0, bottom: 8.0),
+              padding: const EdgeInsets.only(
+                right: 16.0,
+                top: 8.0,
+                bottom: 8.0,
+              ),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.05),
@@ -824,10 +855,10 @@ class _BeadsScreenState extends State<BeadsScreen> {
                 // controls a safe top offset. Other play states are unchanged.
                 padding: currentState == FlashState.idle
                     ? ((MediaQuery.sizeOf(context).width >
-                                MediaQuery.sizeOf(context).height &&
-                            MediaQuery.sizeOf(context).height < 360)
-                        ? const EdgeInsets.only(top: 16, bottom: 4)
-                        : const EdgeInsets.only(top: 64, bottom: 12))
+                                  MediaQuery.sizeOf(context).height &&
+                              MediaQuery.sizeOf(context).height < 360)
+                          ? const EdgeInsets.only(top: 16, bottom: 4)
+                          : const EdgeInsets.only(top: 64, bottom: 12))
                     : EdgeInsets.zero,
                 child: _buildContent(
                   availableHeight: MediaQuery.sizeOf(context).height,
@@ -841,7 +872,6 @@ class _BeadsScreenState extends State<BeadsScreen> {
   }
 }
 
-
 // ============================================================
 // Beads Question View
 // ============================================================
@@ -849,17 +879,14 @@ class _BeadsScreenState extends State<BeadsScreen> {
 class _BeadsQuestionView extends StatelessWidget {
   final VoidCallback onShowAnswer;
 
-  const _BeadsQuestionView({
-    required this.onShowAnswer,
-  });
+  const _BeadsQuestionView({required this.onShowAnswer});
 
   @override
   Widget build(BuildContext context) {
     final viewSize = MediaQuery.sizeOf(context);
     // Keep the question and its action visible on short landscape phones.
     // Tablet and portrait layouts remain unchanged.
-    if (viewSize.width > viewSize.height &&
-        viewSize.shortestSide < 600) {
+    if (viewSize.width > viewSize.height && viewSize.shortestSide < 600) {
       return Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 780),
@@ -932,8 +959,11 @@ class _BeadsQuestionView extends StatelessWidget {
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.visibility_outlined,
-                                      color: Colors.white, size: 20),
+                                  Icon(
+                                    Icons.visibility_outlined,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
                                   SizedBox(width: 8),
                                   Text(
                                     'Show Answer',
@@ -971,7 +1001,8 @@ class _BeadsQuestionView extends StatelessWidget {
             : screenSize.height;
 
         // Match the idle screen constraint: maxWidth 500, with 24 horizontal padding
-        final contentWidth = (availableWidth > 500 ? 500.0 : availableWidth) - 48.0;
+        final contentWidth =
+            (availableWidth > 500 ? 500.0 : availableWidth) - 48.0;
 
         final titleSize = (contentWidth * 0.08).clamp(34.0, 58.0);
         final subtitleSize = (contentWidth * 0.039).clamp(17.0, 26.0);
@@ -995,9 +1026,7 @@ class _BeadsQuestionView extends StatelessWidget {
                     ),
                   ),
 
-                  SizedBox(
-                    height: (contentWidth * 0.02).clamp(0.0, 16.0),
-                  ),
+                  SizedBox(height: (contentWidth * 0.02).clamp(0.0, 16.0)),
 
                   Text(
                     'What is the answer?',
@@ -1017,10 +1046,7 @@ class _BeadsQuestionView extends StatelessWidget {
                     ),
                   ),
 
-                  SizedBox(
-                    height: (contentWidth * 0.02)
-                        .clamp(8.0, 16.0),
-                  ),
+                  SizedBox(height: (contentWidth * 0.02).clamp(8.0, 16.0)),
 
                   Text(
                     'Calculate in your head.',
@@ -1033,18 +1059,14 @@ class _BeadsQuestionView extends StatelessWidget {
                     ),
                   ),
 
-                  SizedBox(
-                    height: (contentWidth * 0.085)
-                        .clamp(34.0, 58.0),
-                  ),
+                  SizedBox(height: (contentWidth * 0.085).clamp(34.0, 58.0)),
 
                   SizedBox(
                     width: double.infinity,
                     height: 56.0,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        borderRadius:
-                            BorderRadius.circular(28.0),
+                        borderRadius: BorderRadius.circular(28.0),
 
                         gradient: const LinearGradient(
                           begin: Alignment.centerLeft,
@@ -1057,8 +1079,9 @@ class _BeadsQuestionView extends StatelessWidget {
                         ),
 
                         border: Border.all(
-                          color: const Color(0xFFC58AFF)
-                              .withValues(alpha: 0.65),
+                          color: const Color(
+                            0xFFC58AFF,
+                          ).withValues(alpha: 0.65),
                           width: 1.4,
                         ),
 
@@ -1075,8 +1098,7 @@ class _BeadsQuestionView extends StatelessWidget {
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(
-                          borderRadius:
-                              BorderRadius.circular(28.0),
+                          borderRadius: BorderRadius.circular(28.0),
                           onTap: onShowAnswer,
                           child: Center(
                             child: Row(
@@ -1116,8 +1138,6 @@ class _BeadsQuestionView extends StatelessWidget {
   }
 }
 
-
-
 // ============================================================
 // Beads Answer Result
 // ============================================================
@@ -1126,10 +1146,7 @@ class _BeadsAnswerResult extends StatelessWidget {
   final int answer;
   final VoidCallback onPlayAgain;
 
-  const _BeadsAnswerResult({
-    required this.answer,
-    required this.onPlayAgain,
-  });
+  const _BeadsAnswerResult({required this.answer, required this.onPlayAgain});
 
   @override
   Widget build(BuildContext context) {
@@ -1142,7 +1159,8 @@ class _BeadsAnswerResult extends StatelessWidget {
             : screenSize.width;
 
         // Match the idle screen constraint: maxWidth 500, with 24 horizontal padding
-        final contentWidth = (availableWidth > 500 ? 500.0 : availableWidth) - 48.0;
+        final contentWidth =
+            (availableWidth > 500 ? 500.0 : availableWidth) - 48.0;
 
         final cardHeight = (contentWidth * 0.45).clamp(170.0, 220.0);
         final titleSize = (contentWidth * 0.1).clamp(36.0, 54.0);
@@ -1164,10 +1182,7 @@ class _BeadsAnswerResult extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 52, 16, 10),
                 child: Row(
                   children: [
-                    const Expanded(
-                      flex: 3,
-                      child: _ResultHero(compact: true),
-                    ),
+                    const Expanded(flex: 3, child: _ResultHero(compact: true)),
                     const SizedBox(width: 16),
                     Expanded(
                       flex: 5,
@@ -1236,9 +1251,7 @@ class _BeadsAnswerResult extends StatelessWidget {
                     ),
                   ),
 
-                  SizedBox(
-                    height: (contentWidth * 0.055).clamp(18.0, 30.0),
-                  ),
+                  SizedBox(height: (contentWidth * 0.055).clamp(18.0, 30.0)),
 
                   _AnswerCard(
                     formattedAnswer: formattedAnswer,
@@ -1246,9 +1259,7 @@ class _BeadsAnswerResult extends StatelessWidget {
                     answerFontSize: answerFontSize,
                   ),
 
-                  SizedBox(
-                    height: (contentWidth * 0.08).clamp(28.0, 44.0),
-                  ),
+                  SizedBox(height: (contentWidth * 0.08).clamp(28.0, 44.0)),
 
                   SizedBox(
                     width: double.infinity,
@@ -1266,7 +1277,6 @@ class _BeadsAnswerResult extends StatelessWidget {
     );
   }
 }
-
 
 // ============================================================
 // Answer Card
@@ -1295,18 +1305,11 @@ class _AnswerCard extends StatelessWidget {
         gradient: const RadialGradient(
           center: Alignment(0, -0.05),
           radius: 1.25,
-          colors: [
-            Color(0xFF24103F),
-            Color(0xFF160729),
-            Color(0xFF0B0214),
-          ],
+          colors: [Color(0xFF24103F), Color(0xFF160729), Color(0xFF0B0214)],
           stops: [0.0, 0.58, 1.0],
         ),
 
-        border: Border.all(
-          width: 1.7,
-          color: const Color(0xFF8A30E5),
-        ),
+        border: Border.all(width: 1.7, color: const Color(0xFF8A30E5)),
 
         boxShadow: [
           BoxShadow(
@@ -1337,47 +1340,48 @@ class _AnswerCard extends StatelessWidget {
                 offset: const Offset(0, -4),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                child: ShaderMask(
-                  blendMode: BlendMode.srcIn,
-                  shaderCallback: (bounds) {
-                    return const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0xFFFFF06A),
-                        Color(0xFFFFC51D),
-                        Color(0xFFFFA000),
-                      ],
-                      stops: [0.0, 0.48, 1.0],
-                    ).createShader(bounds);
-                  },
-                  child: Text(
-                    formattedAnswer,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: answerFontSize,
-                      height: 0.92,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1.5,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(
-                          color: const Color(0xFFFFB000)
-                              .withValues(alpha: 0.34),
-                          blurRadius: 13,
-                          offset: const Offset(0, 4),
-                        ),
-                        Shadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 4,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
+                  child: ShaderMask(
+                    blendMode: BlendMode.srcIn,
+                    shaderCallback: (bounds) {
+                      return const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xFFFFF06A),
+                          Color(0xFFFFC51D),
+                          Color(0xFFFFA000),
+                        ],
+                        stops: [0.0, 0.48, 1.0],
+                      ).createShader(bounds);
+                    },
+                    child: Text(
+                      formattedAnswer,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: answerFontSize,
+                        height: 0.92,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -1.5,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(
+                            color: const Color(
+                              0xFFFFB000,
+                            ).withValues(alpha: 0.34),
+                            blurRadius: 13,
+                            offset: const Offset(0, 4),
+                          ),
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 4,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             ),
           ),
 
@@ -1412,9 +1416,10 @@ class _ResultHero extends StatelessWidget {
             : availableWidth;
 
         final heroSize = compact
-            ? math.min(availableWidth * 0.78, availableHeight * 0.86)
-                .clamp(105.0, 175.0)
-                .toDouble()
+            ? math
+                  .min(availableWidth * 0.78, availableHeight * 0.86)
+                  .clamp(105.0, 175.0)
+                  .toDouble()
             : (availableWidth * 0.60).clamp(250.0, 350.0).toDouble();
 
         return SizedBox(
@@ -1440,20 +1445,12 @@ class _ResultHero extends StatelessWidget {
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
                           colors: [
-                            const Color(0xFF7A2EFF)
-                                .withValues(alpha: 0.52),
-                            const Color(0xFF5420B8)
-                                .withValues(alpha: 0.34),
-                            const Color(0xFF321264)
-                                .withValues(alpha: 0.18),
+                            const Color(0xFF7A2EFF).withValues(alpha: 0.52),
+                            const Color(0xFF5420B8).withValues(alpha: 0.34),
+                            const Color(0xFF321264).withValues(alpha: 0.18),
                             Colors.transparent,
                           ],
-                          stops: const [
-                            0.0,
-                            0.45,
-                            0.75,
-                            1.0,
-                          ],
+                          stops: const [0.0, 0.45, 0.75, 1.0],
                         ),
                       ),
                     ),
@@ -1608,7 +1605,6 @@ class _ResultHero extends StatelessWidget {
   }
 }
 
-
 // ============================================================
 // Trophy
 // ============================================================
@@ -1640,8 +1636,7 @@ class _ResultTrophy extends StatelessWidget {
                   color: Colors.black.withValues(alpha: 0.28),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFFAA00)
-                          .withValues(alpha: 0.18),
+                      color: const Color(0xFFFFAA00).withValues(alpha: 0.18),
                       blurRadius: 22,
                       spreadRadius: 3,
                     ),
@@ -1672,8 +1667,7 @@ class _ResultTrophy extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFFB000)
-                          .withValues(alpha: 0.38),
+                      color: const Color(0xFFFFB000).withValues(alpha: 0.38),
                       blurRadius: 12,
                     ),
                   ],
@@ -1684,8 +1678,7 @@ class _ResultTrophy extends StatelessWidget {
                     height: 62,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(34),
-                      color: const Color(0xFF3B155F)
-                          .withValues(alpha: 0.85),
+                      color: const Color(0xFF3B155F).withValues(alpha: 0.85),
                     ),
                   ),
                 ),
@@ -1714,8 +1707,7 @@ class _ResultTrophy extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFFB000)
-                          .withValues(alpha: 0.38),
+                      color: const Color(0xFFFFB000).withValues(alpha: 0.38),
                       blurRadius: 12,
                     ),
                   ],
@@ -1726,8 +1718,7 @@ class _ResultTrophy extends StatelessWidget {
                     height: 62,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(34),
-                      color: const Color(0xFF3B155F)
-                          .withValues(alpha: 0.85),
+                      color: const Color(0xFF3B155F).withValues(alpha: 0.85),
                     ),
                   ),
                 ),
@@ -1754,17 +1745,11 @@ class _ResultTrophy extends StatelessWidget {
                         Color(0xFFFFBE22),
                         Color(0xFFFF9607),
                       ],
-                      stops: [
-                        0.00,
-                        0.25,
-                        0.62,
-                        1.00,
-                      ],
+                      stops: [0.00, 0.25, 0.62, 1.00],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFFB000)
-                            .withValues(alpha: 0.52),
+                        color: const Color(0xFFFFB000).withValues(alpha: 0.52),
                         blurRadius: 20,
                         spreadRadius: 2,
                       ),
@@ -1789,10 +1774,8 @@ class _ResultTrophy extends StatelessWidget {
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      const Color(0xFFFF9D00)
-                          .withValues(alpha: 0.00),
-                      const Color(0xFFEB7800)
-                          .withValues(alpha: 0.42),
+                      const Color(0xFFFF9D00).withValues(alpha: 0.00),
+                      const Color(0xFFEB7800).withValues(alpha: 0.42),
                     ],
                   ),
                 ),
@@ -1842,17 +1825,11 @@ class _ResultTrophy extends StatelessWidget {
                       Color(0xFFFFB315),
                       Color(0xFFFF9200),
                     ],
-                    stops: [
-                      0.0,
-                      0.30,
-                      0.70,
-                      1.0,
-                    ],
+                    stops: [0.0, 0.30, 0.70, 1.0],
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFFC52B)
-                          .withValues(alpha: 0.45),
+                      color: const Color(0xFFFFC52B).withValues(alpha: 0.45),
                       blurRadius: 11,
                       spreadRadius: 1,
                     ),
@@ -1916,10 +1893,7 @@ class _ResultTrophy extends StatelessWidget {
                   gradient: const LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFFFFE66B),
-                      Color(0xFFFFAA0D),
-                    ],
+                    colors: [Color(0xFFFFE66B), Color(0xFFFFAA0D)],
                   ),
                 ),
               ),
@@ -1946,8 +1920,7 @@ class _ResultTrophy extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFFA000)
-                          .withValues(alpha: 0.25),
+                      color: const Color(0xFFFFA000).withValues(alpha: 0.25),
                       blurRadius: 8,
                     ),
                   ],
@@ -1991,7 +1964,6 @@ class _ResultTrophy extends StatelessWidget {
   }
 }
 
-
 // ============================================================
 // Trophy cup silhouette
 // ============================================================
@@ -2004,12 +1976,7 @@ class _TrophyCupClipper extends CustomClipper<Path> {
     path.moveTo(5, 0);
 
     // top left
-    path.quadraticBezierTo(
-      2,
-      size.height * 0.10,
-      7,
-      size.height * 0.25,
-    );
+    path.quadraticBezierTo(2, size.height * 0.10, 7, size.height * 0.25);
 
     // left body taper
     path.cubicTo(
@@ -2044,12 +2011,8 @@ class _TrophyCupClipper extends CustomClipper<Path> {
   }
 
   @override
-  bool shouldReclip(
-    covariant CustomClipper<Path> oldClipper,
-  ) =>
-      false;
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
-
 
 // ============================================================
 // Trophy star
@@ -2060,8 +2023,7 @@ class _GlossyTrophyStarPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const points = 5;
 
-    final center =
-        Offset(size.width / 2, size.height / 2);
+    final center = Offset(size.width / 2, size.height / 2);
 
     final outerRadius = size.width * 0.44;
     final innerRadius = outerRadius * 0.45;
@@ -2069,18 +2031,13 @@ class _GlossyTrophyStarPainter extends CustomPainter {
     final path = Path();
 
     for (int i = 0; i < points * 2; i++) {
-      final radius =
-          i.isEven ? outerRadius : innerRadius;
+      final radius = i.isEven ? outerRadius : innerRadius;
 
-      final angle =
-          -math.pi / 2 +
-          i * math.pi / points;
+      final angle = -math.pi / 2 + i * math.pi / points;
 
       final p = Offset(
-        center.dx +
-            math.cos(angle) * radius,
-        center.dy +
-            math.sin(angle) * radius,
+        center.dx + math.cos(angle) * radius,
+        center.dy + math.sin(angle) * radius,
       );
 
       if (i == 0) {
@@ -2092,35 +2049,18 @@ class _GlossyTrophyStarPainter extends CustomPainter {
 
     path.close();
 
-    final rect = Rect.fromLTWH(
-      0,
-      0,
-      size.width,
-      size.height,
-    );
+    final rect = Rect.fromLTWH(0, 0, size.width, size.height);
 
     final starPaint = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [
-          Color(0xFFFFF178),
-          Color(0xFFFFC320),
-          Color(0xFFFF8E00),
-        ],
+        colors: [Color(0xFFFFF178), Color(0xFFFFC320), Color(0xFFFF8E00)],
       ).createShader(rect);
 
-    canvas.drawShadow(
-      path,
-      const Color(0xFFB15A00),
-      6,
-      false,
-    );
+    canvas.drawShadow(path, const Color(0xFFB15A00), 6, false);
 
-    canvas.drawPath(
-      path,
-      starPaint,
-    );
+    canvas.drawPath(path, starPaint);
 
     // Small glossy upper highlight
     canvas.save();
@@ -2134,22 +2074,10 @@ class _GlossyTrophyStarPainter extends CustomPainter {
           Colors.white.withValues(alpha: 0.48),
           Colors.white.withValues(alpha: 0.00),
         ],
-      ).createShader(
-        Rect.fromLTWH(
-          0,
-          0,
-          size.width,
-          size.height * 0.55,
-        ),
-      );
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.55));
 
     canvas.drawRect(
-      Rect.fromLTWH(
-        0,
-        0,
-        size.width,
-        size.height * 0.55,
-      ),
+      Rect.fromLTWH(0, 0, size.width, size.height * 0.55),
       highlightPaint,
     );
 
@@ -2157,12 +2085,8 @@ class _GlossyTrophyStarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(
-    covariant CustomPainter oldDelegate,
-  ) =>
-      false;
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
 
 // ============================================================
 // Four-point sparkle
@@ -2172,10 +2096,7 @@ class _FourPointSparkle extends StatelessWidget {
   final double size;
   final Color color;
 
-  const _FourPointSparkle({
-    required this.size,
-    required this.color,
-  });
+  const _FourPointSparkle({required this.size, required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -2186,9 +2107,7 @@ class _FourPointSparkle extends StatelessWidget {
   }
 }
 
-
-class _FourPointSparklePainter
-    extends CustomPainter {
+class _FourPointSparklePainter extends CustomPainter {
   final Color color;
 
   _FourPointSparklePainter(this.color);
@@ -2230,23 +2149,14 @@ class _FourPointSparklePainter
       ..color = color
       ..style = PaintingStyle.fill;
 
-    canvas.drawShadow(
-      path,
-      color.withValues(alpha: 0.35),
-      6,
-      false,
-    );
+    canvas.drawShadow(path, color.withValues(alpha: 0.35), 6, false);
 
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(
-    covariant CustomPainter oldDelegate,
-  ) =>
-      false;
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
 
 // ============================================================
 // Celebration stroke
@@ -2270,13 +2180,9 @@ class _CelebrationStroke extends StatelessWidget {
       height: length,
       decoration: BoxDecoration(
         color: color,
-        borderRadius:
-            BorderRadius.circular(thickness),
+        borderRadius: BorderRadius.circular(thickness),
         boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.25),
-            blurRadius: 5,
-          ),
+          BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 5),
         ],
       ),
     );
@@ -2289,9 +2195,7 @@ class _CelebrationStroke extends StatelessWidget {
 class _ResultRays extends StatelessWidget {
   final bool mirrored;
 
-  const _ResultRays({
-    this.mirrored = false,
-  });
+  const _ResultRays({this.mirrored = false});
 
   @override
   Widget build(BuildContext context) {
@@ -2304,10 +2208,7 @@ class _ResultRays extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(99),
             gradient: const LinearGradient(
-              colors: [
-                Color(0xFFE59419),
-                Color(0xFFFFC107),
-              ],
+              colors: [Color(0xFFE59419), Color(0xFFFFC107)],
             ),
           ),
         ),
@@ -2322,31 +2223,18 @@ class _ResultRays extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Positioned(
-            top: 7,
-            child: ray(-0.58, 28),
-          ),
-          Positioned(
-            top: 35,
-            child: ray(0, 25),
-          ),
-          Positioned(
-            bottom: 7,
-            child: ray(0.58, 28),
-          ),
+          Positioned(top: 7, child: ray(-0.58, 28)),
+          Positioned(top: 35, child: ray(0, 25)),
+          Positioned(bottom: 7, child: ray(0.58, 28)),
         ],
       ),
     );
 
     if (!mirrored) return content;
 
-    return Transform.flip(
-      flipX: true,
-      child: content,
-    );
+    return Transform.flip(flipX: true, child: content);
   }
 }
-
 
 // ============================================================
 // Play Again Button
@@ -2356,10 +2244,7 @@ class _PrimaryGradientButton extends StatelessWidget {
   final double height;
   final VoidCallback onPressed;
 
-  const _PrimaryGradientButton({
-    required this.height,
-    required this.onPressed,
-  });
+  const _PrimaryGradientButton({required this.height, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -2373,11 +2258,7 @@ class _PrimaryGradientButton extends StatelessWidget {
           gradient: const LinearGradient(
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
-            colors: [
-              Color(0xFFB43DFF),
-              Color(0xFF8530FF),
-              Color(0xFF5A29FF),
-            ],
+            colors: [Color(0xFFB43DFF), Color(0xFF8530FF), Color(0xFF5A29FF)],
           ),
 
           boxShadow: [
@@ -2399,11 +2280,7 @@ class _PrimaryGradientButton extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 28,
-                  ),
+                  Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
                   const SizedBox(width: 8),
                   Text(
                     'Play Again',
@@ -2432,13 +2309,8 @@ class _PrimaryGradientButton extends StatelessWidget {
 class _BeadsFlashVisual extends StatelessWidget {
   final int value;
   final int columnCount;
-  final bool isNegative;
 
-  const _BeadsFlashVisual({
-    required this.value,
-    required this.columnCount,
-    required this.isNegative,
-  });
+  const _BeadsFlashVisual({required this.value, required this.columnCount});
 
   @override
   Widget build(BuildContext context) {
@@ -2455,14 +2327,9 @@ class _BeadsFlashVisual extends StatelessWidget {
             : screenSize.height;
 
         // Allow it to take up most of the screen on mobile, but stay compact on desktop
-        final maxContentWidth =
-            (availableWidth * 0.95).clamp(320.0, 980.0);
+        final maxContentWidth = (availableWidth * 0.95).clamp(320.0, 980.0);
 
-        final abacusHeight =
-            (availableHeight * 0.62).clamp(360.0, 650.0);
-
-        final signSize =
-            (abacusHeight * 0.15).clamp(58.0, 92.0);
+        final abacusHeight = (availableHeight * 0.62).clamp(360.0, 650.0);
 
         return Center(
           child: SizedBox(
@@ -2471,37 +2338,7 @@ class _BeadsFlashVisual extends StatelessWidget {
             child: Center(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // ------------------------------------------------
-                    // Operation sign (Attached to left of abacus)
-                    // ------------------------------------------------
-                    AnimatedOpacity(
-                      duration: const Duration(milliseconds: 120),
-                      opacity: isNegative ? 1 : 0,
-                      child: _OperationBadge(
-                        size: signSize,
-                        symbol: '−',
-                      ),
-                    ),
-                    
-                    const SizedBox(width: 24),
-
-                    // ------------------------------------------------
-                    // Abacus (Fills Center)
-                    // ------------------------------------------------
-                    _PremiumSoroban(
-                      value: value,
-                      columnCount: columnCount,
-                    ),
-
-                    // ------------------------------------------------
-                    // Dummy spacer to keep abacus perfectly centered
-                    // ------------------------------------------------
-                    SizedBox(width: signSize + 24),
-                  ],
-                ),
+                child: _PremiumSoroban(value: value, columnCount: columnCount),
               ),
             ),
           ),
@@ -2511,6 +2348,20 @@ class _BeadsFlashVisual extends StatelessWidget {
   }
 }
 
+class _StandaloneOperationSign extends StatelessWidget {
+  const _StandaloneOperationSign();
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final size = (math.min(screen.width, screen.height) * 0.19)
+        .clamp(92.0, 156.0)
+        .toDouble();
+    return Center(
+      child: _OperationBadge(size: size, symbol: '−'),
+    );
+  }
+}
 
 // ============================================================
 // Operation badge
@@ -2521,10 +2372,7 @@ class _OperationBadge extends StatelessWidget {
   final double size;
   final String symbol;
 
-  const _OperationBadge({
-    required this.size,
-    required this.symbol,
-  });
+  const _OperationBadge({required this.size, required this.symbol});
 
   @override
   Widget build(BuildContext context) {
@@ -2536,10 +2384,7 @@ class _OperationBadge extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFFF667F),
-            Color(0xFFF02A69),
-          ],
+          colors: [Color(0xFFFF667F), Color(0xFFF02A69)],
         ),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.20),
@@ -2547,8 +2392,7 @@ class _OperationBadge extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFF02A69)
-                .withValues(alpha: 0.28),
+            color: const Color(0xFFF02A69).withValues(alpha: 0.28),
             blurRadius: 20,
             spreadRadius: 2,
           ),
@@ -2566,7 +2410,7 @@ class _OperationBadge extends StatelessWidget {
                     BoxShadow(
                       color: Colors.white.withValues(alpha: 0.5),
                       blurRadius: 4,
-                    )
+                    ),
                   ],
                 ),
               )
@@ -2583,7 +2427,6 @@ class _OperationBadge extends StatelessWidget {
   }
 }
 
-
 // ============================================================
 // Premium Soroban
 // ============================================================
@@ -2592,26 +2435,16 @@ class _PremiumSoroban extends StatelessWidget {
   final int value;
   final int columnCount;
 
-  const _PremiumSoroban({
-    required this.value,
-    required this.columnCount,
-  });
+  const _PremiumSoroban({required this.value, required this.columnCount});
 
   List<int> _digits() {
-    final text =
-        value.toString().padLeft(columnCount, '0');
+    final text = value.toString().padLeft(columnCount, '0');
 
     final chars = text
-        .substring(
-          text.length > columnCount
-              ? text.length - columnCount
-              : 0,
-        )
+        .substring(text.length > columnCount ? text.length - columnCount : 0)
         .split('');
 
-    return chars
-        .map((e) => int.tryParse(e) ?? 0)
-        .toList();
+    return chars.map((e) => int.tryParse(e) ?? 0).toList();
   }
 
   @override
@@ -2624,29 +2457,27 @@ class _PremiumSoroban extends StatelessWidget {
 
         // If wrapped in FittedBox (infinite width), base the width on column count
         // so it doesn't create huge blank margins that force it to scale down too much.
-        final idealWidth = (digits.length * 110.0) + ((digits.length - 1) * 20.0);
+        final idealWidth =
+            (digits.length * 110.0) + ((digits.length - 1) * 20.0);
         final safeWidth = width.isFinite ? width : idealWidth;
 
         final usableWidth = safeWidth.clamp(120.0, 850.0);
 
         final columnGap = (usableWidth * 0.045).clamp(8.0, 34.0);
 
-        final columnWidth = (
-          (usableWidth - (columnGap * (digits.length - 1))) / digits.length
-        ).clamp(40.0, 150.0);
+        final columnWidth =
+            ((usableWidth - (columnGap * (digits.length - 1))) / digits.length)
+                .clamp(40.0, 150.0);
 
         final beadWidth = (columnWidth * 0.82).clamp(34.0, 128.0);
 
         final beadHeight = (beadWidth * 0.48).clamp(18.0, 62.0);
 
-        final rodWidth =
-            (columnWidth * 0.10).clamp(8.0, 14.0);
+        final rodWidth = (columnWidth * 0.10).clamp(8.0, 14.0);
 
-        final totalHeight =
-            (beadHeight * 8.75).clamp(360.0, 610.0);
+        final totalHeight = (beadHeight * 8.75).clamp(360.0, 610.0);
 
-        final beamHeight =
-            (beadHeight * 0.26).clamp(10.0, 17.0);
+        final beamHeight = (beadHeight * 0.26).clamp(10.0, 17.0);
 
         return SizedBox(
           width: usableWidth,
@@ -2664,10 +2495,8 @@ class _PremiumSoroban extends StatelessWidget {
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFF742CFF)
-                          .withValues(alpha: 0.14),
-                      const Color(0xFF45148A)
-                          .withValues(alpha: 0.07),
+                      const Color(0xFF742CFF).withValues(alpha: 0.14),
+                      const Color(0xFF45148A).withValues(alpha: 0.07),
                       Colors.transparent,
                     ],
                   ),
@@ -2678,12 +2507,9 @@ class _PremiumSoroban extends StatelessWidget {
               // Rod columns
               // ----------------------------------------------
               Row(
-                mainAxisAlignment:
-                    MainAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  for (int i = 0;
-                      i < digits.length;
-                      i++) ...[
+                  for (int i = 0; i < digits.length; i++) ...[
                     SizedBox(
                       width: columnWidth,
                       height: totalHeight,
@@ -2697,8 +2523,7 @@ class _PremiumSoroban extends StatelessWidget {
                       ),
                     ),
 
-                    if (i != digits.length - 1)
-                      SizedBox(width: columnGap),
+                    if (i != digits.length - 1) SizedBox(width: columnGap),
                   ],
                 ],
               ),
@@ -2709,12 +2534,13 @@ class _PremiumSoroban extends StatelessWidget {
               Positioned(
                 left: 0,
                 right: 0,
-                top: beadHeight * 2.6, // Matches topMargin (0.5) + upperRodLength (2.1)
+                top:
+                    beadHeight *
+                    2.6, // Matches topMargin (0.5) + upperRodLength (2.1)
                 child: Container(
                   height: beamHeight,
                   decoration: BoxDecoration(
-                    borderRadius:
-                        BorderRadius.circular(100),
+                    borderRadius: BorderRadius.circular(100),
                     gradient: const LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
@@ -2723,40 +2549,28 @@ class _PremiumSoroban extends StatelessWidget {
                         Color(0xFFC36822),
                         Color(0xFF8C3E14),
                       ],
-                      stops: [
-                        0.0,
-                        0.52,
-                        1.0,
-                      ],
+                      stops: [0.0, 0.52, 1.0],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black
-                            .withValues(alpha: 0.30),
+                        color: Colors.black.withValues(alpha: 0.30),
                         blurRadius: 8,
-                        offset:
-                            const Offset(0, 4),
+                        offset: const Offset(0, 4),
                       ),
                       BoxShadow(
-                        color: const Color(0xFFFFB54C)
-                            .withValues(alpha: 0.15),
+                        color: const Color(0xFFFFB54C).withValues(alpha: 0.15),
                         blurRadius: 10,
                       ),
                     ],
                   ),
                   child: Align(
-                    alignment:
-                        const Alignment(0, -0.55),
+                    alignment: const Alignment(0, -0.55),
                     child: Container(
                       height: 2,
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                      ),
+                      margin: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        borderRadius:
-                            BorderRadius.circular(99),
-                        color: Colors.white
-                            .withValues(alpha: 0.20),
+                        borderRadius: BorderRadius.circular(99),
+                        color: Colors.white.withValues(alpha: 0.20),
                       ),
                     ),
                   ),
@@ -2769,7 +2583,6 @@ class _PremiumSoroban extends StatelessWidget {
     );
   }
 }
-
 
 // ============================================================
 // Single Soroban column
@@ -2811,13 +2624,13 @@ class _SorobanColumn extends StatelessWidget {
     final beadStep = beadHeight + beadGap;
 
     final topMargin = beadHeight * 0.5;
-    
+
     // Beam Y is below the upper rod (holds 1 bead + 1 sliding space)
     final upperRodLength = beadHeight * 2.1;
     final beamY = topMargin + upperRodLength;
 
     // Upper Bead (Active = touches beam. Inactive = touches top of rod)
-    final upperActiveTop = beamY - beadHeight - 2.0; 
+    final upperActiveTop = beamY - beadHeight - 2.0;
     final upperInactiveTop = topMargin;
 
     // Lower Beads (Active = against beam. Inactive = against bottom of rod)
@@ -2863,16 +2676,10 @@ class _SorobanColumn extends StatelessWidget {
         // Position tells whether the bead is active.
         // ------------------------------------------------------
         AnimatedPositioned(
-          duration:
-              const Duration(milliseconds: 150),
+          duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
-          top: upperActive
-              ? upperActiveTop
-              : upperInactiveTop,
-          child: _GoldUpperBead(
-            width: beadWidth,
-            height: beadHeight,
-          ),
+          top: upperActive ? upperActiveTop : upperInactiveTop,
+          child: _GoldUpperBead(width: beadWidth, height: beadHeight),
         ),
 
         // ------------------------------------------------------
@@ -2886,18 +2693,17 @@ class _SorobanColumn extends StatelessWidget {
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOutCubic,
             top: i < lowerActive
-                ? lowerActiveStart + (i * beadStep) // Active stack
-                : lowerInactiveBottomEdge - beadHeight - ((3 - i) * beadStep), // Inactive stack
-            child: _PurpleLowerBead(
-              width: beadWidth,
-              height: beadHeight,
-            ),
+                ? lowerActiveStart +
+                      (i * beadStep) // Active stack
+                : lowerInactiveBottomEdge -
+                      beadHeight -
+                      ((3 - i) * beadStep), // Inactive stack
+            child: _PurpleLowerBead(width: beadWidth, height: beadHeight),
           ),
       ],
     );
   }
 }
-
 
 // ============================================================
 // GOLD upper bead
@@ -2908,10 +2714,7 @@ class _GoldUpperBead extends StatelessWidget {
   final double width;
   final double height;
 
-  const _GoldUpperBead({
-    required this.width,
-    required this.height,
-  });
+  const _GoldUpperBead({required this.width, required this.height});
 
   @override
   Widget build(BuildContext context) {
@@ -2919,18 +2722,14 @@ class _GoldUpperBead extends StatelessWidget {
       size: Size(width, height),
       painter: _FacetedBeadPainter(
         topColor: const Color(0xFFFFF083),
-        middleColor:
-            const Color(0xFFFFC627),
-        bottomColor:
-            const Color(0xFFFF9400),
-        outlineColor:
-            const Color(0xFFE28700),
+        middleColor: const Color(0xFFFFC627),
+        bottomColor: const Color(0xFFFF9400),
+        outlineColor: const Color(0xFFE28700),
         strongOutline: false,
       ),
     );
   }
 }
-
 
 // ============================================================
 // PURPLE lower bead
@@ -2939,42 +2738,32 @@ class _GoldUpperBead extends StatelessWidget {
 // Purple helps visually separate lower beads.
 // ============================================================
 
-class _PurpleLowerBead
-    extends StatelessWidget {
+class _PurpleLowerBead extends StatelessWidget {
   final double width;
   final double height;
 
-  const _PurpleLowerBead({
-    required this.width,
-    required this.height,
-  });
+  const _PurpleLowerBead({required this.width, required this.height});
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size(width, height),
       painter: _FacetedBeadPainter(
-        topColor:
-            const Color(0xFFD7ADFF),
-        middleColor:
-            const Color(0xFF9552FF),
-        bottomColor:
-            const Color(0xFF5423D3),
-        outlineColor:
-            const Color(0xFF3B168E),
+        topColor: const Color(0xFFD7ADFF),
+        middleColor: const Color(0xFF9552FF),
+        bottomColor: const Color(0xFF5423D3),
+        outlineColor: const Color(0xFF3B168E),
         strongOutline: true,
       ),
     );
   }
 }
 
-
 // ============================================================
 // Faceted bead painter
 // ============================================================
 
-class _FacetedBeadPainter
-    extends CustomPainter {
+class _FacetedBeadPainter extends CustomPainter {
   final Color topColor;
   final Color middleColor;
   final Color bottomColor;
@@ -2990,68 +2779,31 @@ class _FacetedBeadPainter
   });
 
   @override
-  void paint(
-    Canvas canvas,
-    Size size,
-  ) {
+  void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
 
     final path = Path()
       ..moveTo(w * 0.22, 0)
       ..lineTo(w * 0.78, 0)
-      ..quadraticBezierTo(
-        w * 0.88,
-        h * 0.03,
-        w,
-        h * 0.44,
-      )
-      ..quadraticBezierTo(
-        w * 0.96,
-        h * 0.70,
-        w * 0.77,
-        h,
-      )
+      ..quadraticBezierTo(w * 0.88, h * 0.03, w, h * 0.44)
+      ..quadraticBezierTo(w * 0.96, h * 0.70, w * 0.77, h)
       ..lineTo(w * 0.23, h)
-      ..quadraticBezierTo(
-        w * 0.04,
-        h * 0.70,
-        0,
-        h * 0.44,
-      )
-      ..quadraticBezierTo(
-        w * 0.12,
-        h * 0.03,
-        w * 0.22,
-        0,
-      )
+      ..quadraticBezierTo(w * 0.04, h * 0.70, 0, h * 0.44)
+      ..quadraticBezierTo(w * 0.12, h * 0.03, w * 0.22, 0)
       ..close();
 
-    final rect =
-        Rect.fromLTWH(0, 0, w, h);
+    final rect = Rect.fromLTWH(0, 0, w, h);
 
     final fill = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          topColor,
-          middleColor,
-          bottomColor,
-        ],
-        stops: const [
-          0.0,
-          0.48,
-          1.0,
-        ],
+        colors: [topColor, middleColor, bottomColor],
+        stops: const [0.0, 0.48, 1.0],
       ).createShader(rect);
 
-    canvas.drawShadow(
-      path,
-      Colors.black.withValues(alpha: 0.40),
-      8,
-      false,
-    );
+    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.40), 8, false);
 
     canvas.drawPath(path, fill);
 
@@ -3066,13 +2818,9 @@ class _FacetedBeadPainter
       ..close();
 
     final highlightPaint = Paint()
-      ..color =
-          Colors.white.withValues(alpha: 0.22);
+      ..color = Colors.white.withValues(alpha: 0.22);
 
-    canvas.drawPath(
-      highlight,
-      highlightPaint,
-    );
+    canvas.drawPath(highlight, highlightPaint);
 
     // --------------------------------------------------------
     // Bottom facet
@@ -3084,50 +2832,30 @@ class _FacetedBeadPainter
       ..lineTo(w * 0.23, h)
       ..close();
 
-    final bottomPaint = Paint()
-      ..color = Colors.black.withValues(
-        alpha: 0.08,
-      );
+    final bottomPaint = Paint()..color = Colors.black.withValues(alpha: 0.08);
 
-    canvas.drawPath(
-      bottomFacet,
-      bottomPaint,
-    );
+    canvas.drawPath(bottomFacet, bottomPaint);
 
     // --------------------------------------------------------
     // Accessibility outline
     // --------------------------------------------------------
     final outline = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth =
-          strongOutline ? 2.0 : 1.2
-      ..color = outlineColor.withValues(
-        alpha: strongOutline ? 0.75 : 0.35,
-      );
+      ..strokeWidth = strongOutline ? 2.0 : 1.2
+      ..color = outlineColor.withValues(alpha: strongOutline ? 0.75 : 0.35);
 
-    canvas.drawPath(
-      path,
-      outline,
-    );
+    canvas.drawPath(path, outline);
   }
 
   @override
-  bool shouldRepaint(
-    covariant _FacetedBeadPainter
-        oldDelegate,
-  ) {
+  bool shouldRepaint(covariant _FacetedBeadPainter oldDelegate) {
     return oldDelegate.topColor != topColor ||
-        oldDelegate.middleColor !=
-            middleColor ||
-        oldDelegate.bottomColor !=
-            bottomColor ||
-        oldDelegate.outlineColor !=
-            outlineColor ||
-        oldDelegate.strongOutline !=
-            strongOutline;
+        oldDelegate.middleColor != middleColor ||
+        oldDelegate.bottomColor != bottomColor ||
+        oldDelegate.outlineColor != outlineColor ||
+        oldDelegate.strongOutline != strongOutline;
   }
 }
-
 
 // ============================================================
 
@@ -3137,10 +2865,7 @@ class _ReadyFinalHero extends StatelessWidget {
   final double? maxHeight;
   final bool mobileRedWood;
 
-  const _ReadyFinalHero({
-    this.maxHeight,
-    this.mobileRedWood = false,
-  });
+  const _ReadyFinalHero({this.maxHeight, this.mobileRedWood = false});
 
   @override
   Widget build(BuildContext context) {
@@ -3150,8 +2875,9 @@ class _ReadyFinalHero extends StatelessWidget {
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
 
-        final double normalHeroWidth =
-            (availableWidth * 0.88).clamp(260.0, 600.0).toDouble();
+        final double normalHeroWidth = (availableWidth * 0.88)
+            .clamp(260.0, 600.0)
+            .toDouble();
         final double heroWidth = maxHeight == null
             ? normalHeroWidth
             : math.min(normalHeroWidth, maxHeight! / 0.57);
@@ -3177,20 +2903,12 @@ class _ReadyFinalHero extends StatelessWidget {
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
-                        const Color(0xFF7F39FF)
-                            .withValues(alpha: 0.24),
-                        const Color(0xFF5A20B5)
-                            .withValues(alpha: 0.12),
-                        const Color(0xFF32105F)
-                            .withValues(alpha: 0.05),
+                        const Color(0xFF7F39FF).withValues(alpha: 0.24),
+                        const Color(0xFF5A20B5).withValues(alpha: 0.12),
+                        const Color(0xFF32105F).withValues(alpha: 0.05),
                         Colors.transparent,
                       ],
-                      stops: const [
-                        0.0,
-                        0.46,
-                        0.72,
-                        1.0,
-                      ],
+                      stops: const [0.0, 0.46, 0.72, 1.0],
                     ),
                   ),
                 ),
@@ -3211,9 +2929,7 @@ class _ReadyFinalHero extends StatelessWidget {
               Positioned(
                 left: heroWidth * 0.003,
                 top: heroHeight * 0.50,
-                child: _FinalHeroDot(
-                  size: heroWidth * 0.022,
-                ),
+                child: _FinalHeroDot(size: heroWidth * 0.022),
               ),
 
               Positioned(
@@ -3240,17 +2956,13 @@ class _ReadyFinalHero extends StatelessWidget {
               Positioned(
                 right: heroWidth * 0.003,
                 top: heroHeight * 0.56,
-                child: _FinalHeroDot(
-                  size: heroWidth * 0.021,
-                ),
+                child: _FinalHeroDot(size: heroWidth * 0.021),
               ),
 
               Positioned(
                 right: heroWidth * 0.105,
                 top: heroHeight * 0.035,
-                child: _FinalHeroDot(
-                  size: heroWidth * 0.016,
-                ),
+                child: _FinalHeroDot(size: heroWidth * 0.016),
               ),
 
               Positioned(
@@ -3282,9 +2994,8 @@ class _ReadyFinalHero extends StatelessWidget {
   }
 }
 
-
 // ============================================================
-// READY ABACUS — warm wood + red beads
+// READY ABACUS — warm gold frame + faceted soroban beads
 // Shared by phone and tablet idle layouts for one consistent visual language.
 // ============================================================
 
@@ -3450,7 +3161,7 @@ class _PhoneReadyColumn extends StatelessWidget {
             ? constraints.maxWidth
             : 40.0;
         final beadWidth = (columnWidth * 0.84).clamp(22.0, 42.0);
-        final beadHeight = (beadWidth * 0.50).clamp(13.0, 22.0);
+        final beadHeight = (beadWidth * 0.38).clamp(10.5, 18.0);
         final rodWidth = (columnWidth * 0.09).clamp(2.8, 4.8);
 
         return SizedBox(
@@ -3480,19 +3191,23 @@ class _PhoneReadyColumn extends StatelessWidget {
               ),
               Positioned(
                 top: h * 0.055,
-                child: _PhoneReadyBead(width: beadWidth, height: beadHeight),
+                child: _GoldUpperBead(width: beadWidth, height: beadHeight),
               ),
               Positioned(
-                top: h * 0.515,
-                child: _PhoneReadyBead(width: beadWidth, height: beadHeight),
+                top: h * 0.57,
+                child: _PurpleLowerBead(width: beadWidth, height: beadHeight),
               ),
               Positioned(
-                top: h * 0.675,
-                child: _PhoneReadyBead(width: beadWidth, height: beadHeight),
+                top: h * 0.68,
+                child: _PurpleLowerBead(width: beadWidth, height: beadHeight),
               ),
               Positioned(
-                top: h * 0.835,
-                child: _PhoneReadyBead(width: beadWidth, height: beadHeight),
+                top: h * 0.79,
+                child: _PurpleLowerBead(width: beadWidth, height: beadHeight),
+              ),
+              Positioned(
+                top: h * 0.90,
+                child: _PurpleLowerBead(width: beadWidth, height: beadHeight),
               ),
             ],
           ),
@@ -3501,68 +3216,6 @@ class _PhoneReadyColumn extends StatelessWidget {
     );
   }
 }
-
-class _PhoneReadyBead extends StatelessWidget {
-  final double width;
-  final double height;
-
-  const _PhoneReadyBead({required this.width, required this.height});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(height * 0.72),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFFF7468),
-            Color(0xFFFF3038),
-            Color(0xFFD81324),
-            Color(0xFF8C0714),
-          ],
-          stops: [0.0, 0.32, 0.72, 1.0],
-        ),
-        border: Border.all(
-          color: const Color(0xFFFFA39E).withValues(alpha: 0.72),
-          width: 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFFF2E45).withValues(alpha: 0.22),
-            blurRadius: 5,
-            spreadRadius: 0.4,
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.30),
-            blurRadius: 3,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: width * 0.15,
-            top: height * 0.10,
-            child: Container(
-              width: width * 0.30,
-              height: height * 0.20,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(99),
-                color: Colors.white.withValues(alpha: 0.42),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 
 // ============================================================
 // FINAL READY ABACUS
@@ -3657,8 +3310,7 @@ class _FinalReadyAbacus extends StatelessWidget {
 
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius:
-                        BorderRadius.circular(radius * 0.68),
+                    borderRadius: BorderRadius.circular(radius * 0.68),
                     gradient: const LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
@@ -3729,7 +3381,9 @@ class _FinalReadyAbacus extends StatelessWidget {
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF8E62FF).withValues(alpha: 0.4),
+                                color: const Color(
+                                  0xFF8E62FF,
+                                ).withValues(alpha: 0.4),
                                 blurRadius: 8,
                                 spreadRadius: 1,
                               ),
@@ -3742,12 +3396,9 @@ class _FinalReadyAbacus extends StatelessWidget {
                       // 4 columns
                       // ---------------------------------------
                       Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: w * 0.070,
-                        ),
+                        padding: EdgeInsets.symmetric(horizontal: w * 0.070),
                         child: Row(
-                          mainAxisAlignment:
-                              MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: const [
                             Expanded(child: _FinalReadyColumn()),
                             Expanded(child: _FinalReadyColumn()),
@@ -3768,7 +3419,6 @@ class _FinalReadyAbacus extends StatelessWidget {
   }
 }
 
-
 // ============================================================
 // FINAL COLUMN
 // ============================================================
@@ -3785,14 +3435,11 @@ class _FinalReadyColumn extends StatelessWidget {
             ? constraints.maxWidth
             : 46.0;
 
-        final beadWidth =
-            (columnWidth * 0.87).clamp(30.0, 44.0);
+        final beadWidth = (columnWidth * 0.87).clamp(30.0, 44.0);
 
-        final beadHeight =
-            (beadWidth * 0.62).clamp(17.5, 26.0);
+        final beadHeight = (beadWidth * 0.62).clamp(17.5, 26.0);
 
-        final rodWidth =
-            (columnWidth * 0.105).clamp(3.4, 5.6);
+        final rodWidth = (columnWidth * 0.105).clamp(3.4, 5.6);
 
         return SizedBox(
           width: columnWidth,
@@ -3837,37 +3484,25 @@ class _FinalReadyColumn extends StatelessWidget {
               // upper bead
               Positioned(
                 top: h * 0.068,
-                child: _FinalReadyBead(
-                  width: beadWidth,
-                  height: beadHeight,
-                ),
+                child: _FinalReadyBead(width: beadWidth, height: beadHeight),
               ),
 
               // lower bead 1
               Positioned(
                 top: h * 0.525,
-                child: _FinalReadyBead(
-                  width: beadWidth,
-                  height: beadHeight,
-                ),
+                child: _FinalReadyBead(width: beadWidth, height: beadHeight),
               ),
 
               // lower bead 2
               Positioned(
                 top: h * 0.685,
-                child: _FinalReadyBead(
-                  width: beadWidth,
-                  height: beadHeight,
-                ),
+                child: _FinalReadyBead(width: beadWidth, height: beadHeight),
               ),
 
               // lower bead 3
               Positioned(
                 top: h * 0.845,
-                child: _FinalReadyBead(
-                  width: beadWidth,
-                  height: beadHeight,
-                ),
+                child: _FinalReadyBead(width: beadWidth, height: beadHeight),
               ),
             ],
           ),
@@ -3877,7 +3512,6 @@ class _FinalReadyColumn extends StatelessWidget {
   }
 }
 
-
 // ============================================================
 // FINAL ROUNDER / THICKER BEAD
 // ============================================================
@@ -3886,10 +3520,7 @@ class _FinalReadyBead extends StatelessWidget {
   final double width;
   final double height;
 
-  const _FinalReadyBead({
-    required this.width,
-    required this.height,
-  });
+  const _FinalReadyBead({required this.width, required this.height});
 
   @override
   Widget build(BuildContext context) {
@@ -3950,8 +3581,7 @@ class _FinalReadyBead extends StatelessWidget {
               height: height * 0.18,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(99),
-                color: const Color(0xFFB85605)
-                    .withValues(alpha: 0.16),
+                color: const Color(0xFFB85605).withValues(alpha: 0.16),
               ),
             ),
           ),
@@ -3961,7 +3591,6 @@ class _FinalReadyBead extends StatelessWidget {
   }
 }
 
-
 // ============================================================
 // SPARKLE
 // ============================================================
@@ -3970,10 +3599,7 @@ class _FinalHeroSparkle extends StatelessWidget {
   final double size;
   final Color color;
 
-  const _FinalHeroSparkle({
-    required this.size,
-    required this.color,
-  });
+  const _FinalHeroSparkle({required this.size, required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -3983,7 +3609,6 @@ class _FinalHeroSparkle extends StatelessWidget {
     );
   }
 }
-
 
 class _FinalHeroSparklePainter extends CustomPainter {
   final Color color;
@@ -4027,24 +3652,16 @@ class _FinalHeroSparklePainter extends CustomPainter {
       ..color = color
       ..style = PaintingStyle.fill;
 
-    canvas.drawShadow(
-      path,
-      color.withValues(alpha: 0.40),
-      6,
-      false,
-    );
+    canvas.drawShadow(path, color.withValues(alpha: 0.40), 6, false);
 
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(
-    covariant _FinalHeroSparklePainter oldDelegate,
-  ) {
+  bool shouldRepaint(covariant _FinalHeroSparklePainter oldDelegate) {
     return oldDelegate.color != color;
   }
 }
-
 
 // ============================================================
 // PURPLE DOT
@@ -4053,9 +3670,7 @@ class _FinalHeroSparklePainter extends CustomPainter {
 class _FinalHeroDot extends StatelessWidget {
   final double size;
 
-  const _FinalHeroDot({
-    required this.size,
-  });
+  const _FinalHeroDot({required this.size});
 
   @override
   Widget build(BuildContext context) {
@@ -4067,8 +3682,7 @@ class _FinalHeroDot extends StatelessWidget {
         color: const Color(0xFF8A44FF),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF8A44FF)
-                .withValues(alpha: 0.26),
+            color: const Color(0xFF8A44FF).withValues(alpha: 0.26),
             blurRadius: 5,
           ),
         ],

@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:math' show min;
+
 import 'package:flutter/material.dart';
 import '../models/game_settings.dart';
 import '../models/history_record.dart';
 import '../services/database_service.dart';
 import '../services/storage_service.dart';
 import '../services/tts_service.dart';
+import '../utils/practice_sequence_generator.dart';
 
 class PlayScreen extends StatefulWidget {
   final GameSettings settings;
@@ -36,11 +38,15 @@ class _PlayScreenState extends State<PlayScreen> {
   bool _isAnswerRevealed = false;
   Timer? _timer;
   final _tts = TtsService();
+  bool _ttsRequested = false;
+
+  bool get _usesTts => widget.settings.mode != GameMode.display;
 
   String? _sessionId;
   int _questionsPlayed = 0;
   int _totalDurationSeconds = 0;
   String _lastSessionSettings = '';
+  bool _sessionHasSubtraction = false;
 
   final Map<GameSpeed, int> _speedMs = {
     GameSpeed.ultraFast: 500,
@@ -67,18 +73,21 @@ class _PlayScreenState extends State<PlayScreen> {
   @override
   void initState() {
     super.initState();
-    _initTts();
+    if (_usesTts) _initTts();
   }
 
   Future<void> _initTts() async {
+    _ttsRequested = true;
     await _tts.init();
-    await _tts.setupVoice(widget.settings.voiceGender);
+    if (mounted && _usesTts) await _tts.setupVoice(widget.settings.voiceGender);
   }
 
   @override
   void dispose() {
     _clearTimers();
-    _tts.stop();
+    if (_ttsRequested) {
+      _tts.stop();
+    }
     super.dispose();
   }
 
@@ -86,46 +95,25 @@ class _PlayScreenState extends State<PlayScreen> {
   void didUpdateWidget(covariant PlayScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.settings != widget.settings) {
-      if (oldWidget.settings.voiceGender != widget.settings.voiceGender) {
+      if (!_usesTts && _ttsRequested) {
+        _tts.stop();
+        _ttsRequested = false;
+      } else if (oldWidget.settings.mode == GameMode.display && _usesTts) {
+        _initTts();
+      } else if (_usesTts &&
+          oldWidget.settings.voiceGender != widget.settings.voiceGender) {
         _tts.setupVoice(widget.settings.voiceGender);
       }
       _reset();
     }
   }
 
-  int _generateNumber(int digits, bool canBeNegative) {
-    final minVal = pow(10, digits - 1).toInt();
-    final maxVal = pow(10, digits).toInt() - 1;
-    var num = Random().nextInt(maxVal - minVal + 1) + minVal;
-    if (canBeNegative && Random().nextDouble() < 0.4) {
-      num = -num;
-    }
-    return num;
-  }
-
-  List<int> _buildSequence(int digits, int count) {
-    final seq = <int>[];
-    seq.add(_generateNumber(digits, false));
-    int running = seq[0];
-
-    for (int i = 1; i < count; i++) {
-      int attempts = 0;
-      int num;
-      do {
-        num = _generateNumber(digits, true);
-        attempts++;
-      } while (running + num < 0 && attempts < 100);
-
-      if (running + num < 0) num = num.abs();
-      seq.add(num);
-      running += num;
-    }
-    return seq;
-  }
-
   void _startGame() {
     _clearTimers();
-    final seq = _buildSequence(widget.settings.digits, widget.settings.count);
+    final seq = generateNumberSequence(
+      digits: widget.settings.digits,
+      count: widget.settings.count,
+    );
     final ans = seq.fold(0, (prev, element) => prev + element);
 
     setState(() {
@@ -143,15 +131,18 @@ class _PlayScreenState extends State<PlayScreen> {
 
   Future<void> _saveHistory() async {
     final currentSettings =
-        '${widget.settings.digits}|${widget.settings.count}|${widget.settings.speed.name}|${widget.settings.mode.name}';
+        '${widget.settings.digits}|${widget.settings.count}|${widget.settings.speed.name}|${widget.settings.mode.name}|${widget.settings.voiceGender.name}';
     if (_sessionId == null || _lastSessionSettings != currentSettings) {
       _sessionId = DateTime.now().millisecondsSinceEpoch.toString();
       _questionsPlayed = 0;
       _totalDurationSeconds = 0;
       _lastSessionSettings = currentSettings;
+      _sessionHasSubtraction = false;
     }
 
     _questionsPlayed++;
+    _sessionHasSubtraction =
+        _sessionHasSubtraction || _sequence.any((number) => number < 0);
 
     final delayMs = _speedMs[widget.settings.speed] ?? 2000;
     int currentDuration =
@@ -178,7 +169,8 @@ class _PlayScreenState extends State<PlayScreen> {
       gameType: 'Number',
       questionsPlayed: _questionsPlayed,
       durationInSeconds: _totalDurationSeconds,
-      operation: 'Mixed',
+      operation: _sessionHasSubtraction ? 'Mixed' : 'Addition',
+      voiceGender: widget.settings.voiceGender,
     );
     await DatabaseService.insertRecord(record);
   }
@@ -380,64 +372,67 @@ class _PlayScreenState extends State<PlayScreen> {
               )
             else
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.of(context).size.width > 600
-                        ? 500
-                        : 320,
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          _buildSettingPill(
-                            context,
-                            'Digits',
-                            widget.settings.digits.toString(),
-                            Icons.numbers,
-                            Colors.cyanAccent,
-                          ),
-                          const SizedBox(width: 8),
-                          _buildSettingPill(
-                            context,
-                            'Count',
-                            widget.settings.count.toString(),
-                            Icons.repeat,
-                            Colors.orangeAccent,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          _buildSettingPill(
-                            context,
-                            'Speed',
-                            widget.settings.speed.name.toUpperCase(),
-                            Icons.speed,
-                            Colors.pinkAccent,
-                          ),
-                          const SizedBox(width: 8),
-                          _buildSettingPill(
-                            context,
-                            'Mode',
-                            widget.settings.mode.name.toUpperCase(),
-                            widget.settings.mode == GameMode.audio
-                                ? Icons.volume_up
-                                : widget.settings.mode == GameMode.display
-                                ? Icons.desktop_windows
-                                : Icons.layers,
-                            Colors.purpleAccent,
-                          ),
-                        ],
-                      ),
-                    ],
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.of(context).size.width > 600
+                          ? 500
+                          : 320,
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            _buildSettingPill(
+                              context,
+                              'Digits',
+                              widget.settings.digits.toString(),
+                              Icons.numbers,
+                              Colors.cyanAccent,
+                            ),
+                            const SizedBox(width: 8),
+                            _buildSettingPill(
+                              context,
+                              'Count',
+                              widget.settings.count.toString(),
+                              Icons.repeat,
+                              Colors.orangeAccent,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            _buildSettingPill(
+                              context,
+                              'Speed',
+                              widget.settings.speed.name.toUpperCase(),
+                              Icons.speed,
+                              Colors.pinkAccent,
+                            ),
+                            const SizedBox(width: 8),
+                            _buildSettingPill(
+                              context,
+                              'Mode',
+                              widget.settings.mode.name.toUpperCase(),
+                              widget.settings.mode == GameMode.audio
+                                  ? Icons.volume_up
+                                  : widget.settings.mode == GameMode.display
+                                  ? Icons.desktop_windows
+                                  : Icons.layers,
+                              Colors.purpleAccent,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
 
             Expanded(
               child: LayoutBuilder(
@@ -766,47 +761,7 @@ class _PlayScreenState extends State<PlayScreen> {
                   const CircularProgressIndicator(),
                 if (_phase == PlayPhase.playing && _showNumber)
                   _fitFlashContent(
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (widget.settings.mode == GameMode.audio)
-                          const Icon(
-                            Icons.volume_up,
-                            size: 80,
-                            color: Colors.amber,
-                          )
-                        else
-                          Text(
-                            _sequence[_currentIndex].toString(),
-                            style: TextStyle(
-                              fontSize: _baseFontSize,
-                              fontWeight: FontWeight.w900,
-                              color: _sequence[_currentIndex] < 0
-                                  ? Colors.red
-                                  : Colors.white,
-                            ),
-                          ),
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(_sequence.length, (index) {
-                            return Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 4),
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: index < _currentIndex
-                                    ? Colors.blue
-                                    : index == _currentIndex
-                                    ? Colors.white
-                                    : const Color(0xFF2E3150),
-                              ),
-                            );
-                          }),
-                        ),
-                      ],
-                    ),
+                    ExcludeSemantics(child: _buildPlayingFlashContent()),
                   ),
                 if (_phase == PlayPhase.answer)
                   _fitFlashContent(
@@ -879,6 +834,44 @@ class _PlayScreenState extends State<PlayScreen> {
           child: child,
         ),
       ),
+    );
+  }
+
+  Widget _buildPlayingFlashContent() {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (widget.settings.mode == GameMode.audio)
+          const Icon(Icons.volume_up, size: 80, color: Colors.amber)
+        else
+          Text(
+            _sequence[_currentIndex].toString(),
+            style: TextStyle(
+              fontSize: _baseFontSize,
+              fontWeight: FontWeight.w900,
+              color: _sequence[_currentIndex] < 0 ? Colors.red : Colors.white,
+            ),
+          ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(_sequence.length, (index) {
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: index < _currentIndex
+                    ? Colors.blue
+                    : index == _currentIndex
+                    ? Colors.white
+                    : const Color(0xFF2E3150),
+              ),
+            );
+          }),
+        ),
+      ],
     );
   }
 
@@ -982,107 +975,111 @@ class _PlayGameButtonState extends State<_PlayGameButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _isPressed = true),
-      onTapUp: (_) {
-        setState(() => _isPressed = false);
-        widget.onPressed();
-      },
-      onTapCancel: () => setState(() => _isPressed = false),
-      child: Transform(
-        transform: Matrix4.skewX(-0.1),
-        child: SizedBox(
-          height: widget.compact
-              ? (widget.compactSmall ? 44.0 : 46.0)
-              : 64.0,
-          child: Stack(
-            children: [
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                top: 8,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: widget.colors.last.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(16),
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _isPressed = true),
+        onTapUp: (_) {
+          setState(() => _isPressed = false);
+          widget.onPressed();
+        },
+        onTapCancel: () => setState(() => _isPressed = false),
+        child: Transform(
+          transform: Matrix4.skewX(-0.1),
+          child: SizedBox(
+            height: widget.compact ? (widget.compactSmall ? 44.0 : 46.0) : 64.0,
+            child: Stack(
+              children: [
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  top: 8,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: widget.colors.last.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
                 ),
-              ),
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 100),
-                bottom: _isPressed ? 0 : 8,
-                left: 0,
-                right: 0,
-                top: _isPressed ? 8 : 0,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: widget.colors,
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: widget.colors.first.withValues(alpha: 0.5),
-                      width: 1.5,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: widget.colors.first.withValues(alpha: 0.4),
-                        blurRadius: 12,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 4),
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 100),
+                  bottom: _isPressed ? 0 : 8,
+                  left: 0,
+                  right: 0,
+                  top: _isPressed ? 8 : 0,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: widget.colors,
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                    ],
-                  ),
-                  child: Center(
-                    child: Transform(
-                      transform: Matrix4.skewX(0.1),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            widget.icon,
-                            color: Colors.white,
-                            size: widget.compact
-                                ? (widget.compactSmall ? 16.0 : 17.0)
-                                : 24.0,
-                          ),
-                          SizedBox(width: widget.compact ? 5.0 : 8.0),
-                          if (widget.compact)
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  widget.label.toUpperCase(),
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: widget.compactSmall ? 11.0 : 12.0,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 0.6,
-                                    color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: widget.colors.first.withValues(alpha: 0.5),
+                        width: 1.5,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: widget.colors.first.withValues(alpha: 0.4),
+                          blurRadius: 12,
+                          spreadRadius: 1,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Transform(
+                        transform: Matrix4.skewX(0.1),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              widget.icon,
+                              color: Colors.white,
+                              size: widget.compact
+                                  ? (widget.compactSmall ? 16.0 : 17.0)
+                                  : 24.0,
+                            ),
+                            SizedBox(width: widget.compact ? 5.0 : 8.0),
+                            if (widget.compact)
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    widget.label.toUpperCase(),
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: widget.compactSmall
+                                          ? 11.0
+                                          : 12.0,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.6,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
+                              )
+                            else
+                              Text(
+                                widget.label.toUpperCase(),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 2.0,
+                                  color: Colors.white,
+                                ),
                               ),
-                            )
-                          else
-                            Text(
-                              widget.label.toUpperCase(),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 2.0,
-                                color: Colors.white,
-                              ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

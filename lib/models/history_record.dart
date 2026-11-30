@@ -14,6 +14,7 @@ class HistoryRecord {
   final int questionsPlayed;
   final int durationInSeconds;
   final String operation;
+  final TtsVoiceGender? voiceGender;
 
   const HistoryRecord({
     required this.id,
@@ -29,6 +30,23 @@ class HistoryRecord {
     this.questionsPlayed = 1,
     this.durationInSeconds = 0,
     this.operation = 'Addition',
+    this.voiceGender,
+  });
+}
+
+class HistoryQuestion {
+  final int id;
+  final String sessionId;
+  final String datetime;
+  final List<int> sequence;
+  final int answer;
+
+  const HistoryQuestion({
+    required this.id,
+    required this.sessionId,
+    required this.datetime,
+    required this.sequence,
+    required this.answer,
   });
 }
 

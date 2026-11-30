@@ -1,29 +1,53 @@
-# v0 sandbox internal files
-__v0_runtime_loader.js
-__v0_devtools.tsx
-__v0_jsx-dev-runtime.ts
-.snowflake/
-.v0-trash/
-.vercel/
-
-# Environment variables
-.env*.local
-
-# Common ignores
-node_modules
-.next/
-.DS_Store
-
-# Flutter/Dart ignores
-build/
+# Flutter / Dart
 .dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
 .packages
 .pub-cache/
 .pub/
+build/
+coverage/
 *.log
 
-# App Local Data
+# IDE and operating system files
+.agents/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Generated platform files
+**/ephemeral/
+**/.gradle/
+**/.kotlin/
+android/local.properties
+android/gradlew
+android/gradlew.bat
+android/gradle-wrapper.jar
+android/app/**/GeneratedPluginRegistrant.java
+
+# Signing credentials — never commit these files
+android/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pfx
+
+# Environment and local data
+.env
+.env.*
+!.env.example
 *.csv
 *.db
 *-backup.zip
 flash_calc_history.csv
+
+# Release binaries and installer output
+installer/output/
+*.apk
+*.aab
+
+# Local recovery and temporary files
+.recovery/
+temp_*

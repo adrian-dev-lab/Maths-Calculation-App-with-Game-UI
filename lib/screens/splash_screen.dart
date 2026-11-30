@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'app_shell.dart';
 
@@ -9,7 +8,8 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
   bool _isLoaded = false;
@@ -17,15 +17,16 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    
+
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
     );
-    
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeIn),
-    );
+
+    _fadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeIn));
 
     _controller.forward();
 
@@ -40,9 +41,9 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   void _navigateToHome() {
     if (_isLoaded) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const AppShell()),
-      );
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const AppShell()));
     }
   }
 
@@ -104,7 +105,9 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              _isLoaded ? 'TAP TO START' : 'LOADING ${(value * 100).toInt()}%',
+                              _isLoaded
+                                  ? 'TAP TO START'
+                                  : 'LOADING ${(value * 100).toInt()}%',
                               style: TextStyle(
                                 color: _isLoaded ? Colors.amber : Colors.white,
                                 fontSize: _isLoaded ? 22 : 18,
@@ -119,8 +122,13 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                                 child: LinearProgressIndicator(
                                   value: value,
                                   minHeight: 24,
-                                  backgroundColor: Colors.white.withValues(alpha: 0.2),
-                                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.2,
+                                  ),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                        Colors.amber,
+                                      ),
                                 ),
                               ),
                           ],

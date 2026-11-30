@@ -20,9 +20,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: StorageService.loadUsername());
+    _nameController = TextEditingController(
+      text: StorageService.loadUsername(),
+    );
     _ageController = TextEditingController(text: StorageService.loadAge());
-    
+
     _loadStats();
     _timer = Timer.periodic(const Duration(seconds: 3), (t) {
       if (mounted) _loadStats();
@@ -62,14 +64,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Profile', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Profile',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
           IconButton(
-            icon: Icon(_isEditing ? Icons.lock_open : Icons.lock, color: Colors.grey),
+            icon: Icon(
+              _isEditing ? Icons.lock_open : Icons.lock,
+              color: Colors.grey,
+            ),
             onPressed: _toggleEdit,
-          )
+          ),
         ],
       ),
       body: Center(
@@ -92,19 +100,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 80, height: 80,
+                        width: 80,
+                        height: 80,
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
                           color: Color(0xFF252840),
                         ),
-                        child: const Icon(Icons.person, size: 40, color: Colors.grey),
+                        child: const Icon(
+                          Icons.person,
+                          size: 40,
+                          color: Colors.grey,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       if (_isEditing) ...[
                         TextField(
                           controller: _nameController,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
                           decoration: const InputDecoration(
                             hintText: 'Username',
                             hintStyle: TextStyle(color: Colors.grey),
@@ -116,7 +133,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: _ageController,
                           textAlign: TextAlign.center,
                           keyboardType: TextInputType.number,
-                          style: const TextStyle(color: Colors.grey, fontSize: 14),
+                          style: const TextStyle(
+                            color: Colors.grey,
+                            fontSize: 14,
+                          ),
                           decoration: const InputDecoration(
                             hintText: 'Age',
                             hintStyle: TextStyle(color: Colors.grey),
@@ -124,8 +144,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                       ] else ...[
-                        Text(_nameController.text, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-                        Text('${_ageController.text} years old', style: const TextStyle(color: Colors.grey, fontSize: 14)),
+                        Text(
+                          _nameController.text,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        Text(
+                          '${_ageController.text} years old',
+                          style: const TextStyle(
+                            color: Colors.grey,
+                            fontSize: 14,
+                          ),
+                        ),
                       ],
                       const SizedBox(height: 24),
                       Row(
@@ -145,7 +178,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('PLAYER STATS', style: TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+                    const Text(
+                      'PLAYER STATS',
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.5,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     Expanded(
                       child: GridView.count(
@@ -153,36 +194,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
                         childAspectRatio: 1.8,
-                children: [
-                  _DashboardCard(
-                    icon: Icons.access_time_filled, iconColor: Colors.amber,
-                    title: 'Total Play Time',
-                    value: _formatTime(StorageService.loadTotalPlayTime()),
-                  ),
-                  _DashboardCard(
-                    icon: Icons.games, iconColor: Colors.purple,
-                    title: 'Games Played',
-                    value: '${_stats?.gamesPlayed ?? 0}',
-                  ),
-                  _DashboardCard(
-                    icon: Icons.local_fire_department, iconColor: Colors.orange,
-                    title: 'Current Streak',
-                    value: '${_stats?.currentStreak ?? 0} Days',
-                  ),
-                  _DashboardCard(
-                    icon: Icons.favorite, iconColor: Colors.pink,
-                    title: 'Favorite Mode',
-                    value: _stats != null ? _stats!.favoriteMode.name.toUpperCase() : '-',
-                  ),
-                      ],
+                        children: [
+                          _DashboardCard(
+                            icon: Icons.access_time_filled,
+                            iconColor: Colors.amber,
+                            title: 'Total Play Time',
+                            value: _formatTime(
+                              StorageService.loadTotalPlayTime(),
+                            ),
+                          ),
+                          _DashboardCard(
+                            icon: Icons.games,
+                            iconColor: Colors.purple,
+                            title: 'Games Played',
+                            value: '${_stats?.gamesPlayed ?? 0}',
+                          ),
+                          _DashboardCard(
+                            icon: Icons.local_fire_department,
+                            iconColor: Colors.orange,
+                            title: 'Current Streak',
+                            value: '${_stats?.currentStreak ?? 0} Days',
+                          ),
+                          _DashboardCard(
+                            icon: Icons.favorite,
+                            iconColor: Colors.pink,
+                            title: 'Favorite Mode',
+                            value: _stats != null
+                                ? _stats!.favoriteMode.name.toUpperCase()
+                                : '-',
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -207,7 +256,14 @@ class _StatItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey)),
       ],
@@ -245,11 +301,28 @@ class _DashboardCard extends StatelessWidget {
             children: [
               Icon(icon, color: iconColor, size: 20),
               const SizedBox(width: 8),
-              Expanded(child: Text(title, style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.grey,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
-          Text(value, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
         ],
       ),
     );

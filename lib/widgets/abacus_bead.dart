@@ -10,7 +10,7 @@ class HexagonPainter extends CustomPainter {
 
     final double w = size.width;
     final double h = size.height;
-    
+
     final path = Path();
     path.moveTo(w * 0.2, 0);
     path.lineTo(w * 0.8, 0);
@@ -60,11 +60,8 @@ class AbacusBead extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 2.0, horizontal: 2.0),
         width: 56,
         height: 24,
-        child: CustomPaint(
-          painter: HexagonPainter(isActive),
-        ),
+        child: CustomPaint(painter: HexagonPainter(isActive)),
       ),
     );
   }
 }
-

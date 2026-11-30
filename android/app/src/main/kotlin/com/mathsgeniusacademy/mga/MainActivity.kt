@@ -1,4 +1,4 @@
-package com.example.flutter_ui_design
+package com.mathsgeniusacademy.mga
 
 import io.flutter.embedding.android.FlutterActivity
 

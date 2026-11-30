@@ -91,9 +91,7 @@ class _AppShellState extends State<AppShell> {
           onBeadsPracticeTap: () => _navigate(5),
         );
       case 5:
-        return BeadsScreen(
-          onBack: _goHome,
-        );
+        return BeadsScreen(onBack: _goHome);
       default:
         return HomeScreen(
           settings: _settings,
